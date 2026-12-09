@@ -1,0 +1,26 @@
+# Secrets
+.env
+
+# Local data
+data/
+*.db
+*.sqlite3
+
+# Official exam guide: kept locally, not redistributed
+docs/official/*
+!docs/official/README.md
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+*.egg-info/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
