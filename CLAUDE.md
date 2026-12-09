@@ -1,7 +1,14 @@
 # Claude Academy — project guide for Claude Code
 
 A local Streamlit app that prepares the user for the **Claude Certified Architect – Foundations (CCAR-F)** exam.
-It is built milestone by milestone. See `docs/syllabus_map.md` for the official syllabus mapping.
+It is built milestone by milestone. The approved plan (all 10 milestones, schemas, the user's
+learning-quality requirements) is in `docs/build_plan.md`. Read it before starting a milestone.
+See `docs/syllabus_map.md` for the official syllabus mapping.
+
+## Continuing on another machine
+1. `git clone` the repo, then create the venv and install requirements (see Run).
+2. Copy the official exam guide PDF into `docs/official/` by hand (it is git-ignored).
+3. Progress in `data/` is local; move it with Settings → Your data → Export if needed.
 
 ## Status
 | Milestone | State |
