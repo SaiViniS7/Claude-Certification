@@ -1,0 +1,10 @@
+[project]
+name = "claude-academy"
+version = "0.2.0"
+description = "Personal certification learning platform for Claude Certified Architect – Foundations"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
+addopts = "-q"

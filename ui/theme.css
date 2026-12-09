@@ -1,0 +1,125 @@
+/* Claude Academy – dark navy / violet theme. Colours are role tokens; components use the tokens only. */
+:root {
+  --ca-bg: #0B1026;
+  --ca-surface: #141B3D;
+  --ca-surface-2: #1B2350;
+  --ca-track: #2A3157;
+  --ca-border: rgba(255, 255, 255, 0.10);
+  --ca-text: #E6E8F2;
+  --ca-text-2: #A3A9C7;
+  --ca-accent: #8B6CF6;
+  --ca-accent-soft: rgba(139, 108, 246, 0.16);
+  --ca-good-text: #53c556;
+  --ca-warn: #fbb315;
+  --ca-critical: #dc3c3d;
+  /* Domain identity (categorical slots 1–5, dark-mode steps) */
+  --ca-d1: #338ced;
+  --ca-d2: #e76624;
+  --ca-d3: #00a888;
+  --ca-d4: #d28e05;
+  --ca-d5: #e24d8b;
+  /* Mastery ordinal ramp (blue, dark steps) */
+  --ca-m0: #2A3157;
+  --ca-m1: #1757ac;
+  --ca-m2: #338ced;
+  --ca-m3: #9dc8f7;
+}
+
+html, body, [class*="css"] {
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+.stApp {
+  background:
+    radial-gradient(1200px 600px at 85% -10%, rgba(139, 108, 246, 0.18), transparent 60%),
+    radial-gradient(900px 500px at -10% 10%, rgba(51, 140, 237, 0.10), transparent 60%),
+    var(--ca-bg);
+}
+
+.block-container { padding-top: 2.2rem; max-width: 1280px; }
+
+/* Bordered containers become cards */
+[data-testid="stVerticalBlockBorderWrapper"] {
+  background: linear-gradient(180deg, var(--ca-surface-2) 0%, var(--ca-surface) 100%);
+  border: 1px solid var(--ca-border) !important;
+  border-radius: 16px;
+}
+
+/* Sidebar */
+[data-testid="stSidebar"] {
+  background: linear-gradient(180deg, #10163A 0%, #0B1026 100%);
+  border-right: 1px solid var(--ca-border);
+}
+
+/* Page header */
+.ca-header { margin-bottom: 1.2rem; }
+.ca-eyebrow { color: var(--ca-accent); font-size: .78rem; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; }
+.ca-title { font-size: 2rem; font-weight: 720; line-height: 1.15; margin: .15rem 0 .35rem; color: var(--ca-text); }
+.ca-subtitle { color: var(--ca-text-2); font-size: 1rem; max-width: 760px; }
+
+/* Stat tiles */
+.ca-stat-label { color: var(--ca-text-2); font-size: .82rem; font-weight: 560; }
+.ca-stat-value { color: var(--ca-text); font-size: clamp(1.15rem, 1.6vw, 1.6rem); font-weight: 720; line-height: 1.25; overflow-wrap: anywhere; }
+.ca-stat-sub { color: var(--ca-text-2); font-size: .82rem; }
+
+/* Progress bar */
+.ca-bar { height: 8px; border-radius: 999px; background: var(--ca-track); overflow: hidden; margin: .45rem 0 .25rem; }
+.ca-bar > span { display: block; height: 100%; border-radius: 999px; background: linear-gradient(90deg, #6a4ce2, var(--ca-accent)); }
+
+/* Badges and chips */
+.ca-badge {
+  display: inline-flex; align-items: center; gap: .35rem;
+  padding: .12rem .55rem; border-radius: 999px; font-size: .74rem; font-weight: 600;
+  border: 1px solid var(--ca-border); color: var(--ca-text); background: rgba(255,255,255,0.04);
+  margin: 0 .25rem .25rem 0; white-space: nowrap;
+}
+.ca-badge.official { background: var(--ca-accent-soft); border-color: rgba(139,108,246,.45); }
+.ca-badge.verified::before { content: "✓"; color: var(--ca-good-text); font-weight: 800; }
+.ca-badge.supp { border-style: dashed; color: var(--ca-text-2); }
+.ca-badge.practice { color: var(--ca-text-2); }
+.ca-dot { width: .55rem; height: .55rem; border-radius: 50%; display: inline-block; }
+
+/* Callouts */
+.ca-note {
+  border-left: 3px solid var(--ca-accent); background: var(--ca-accent-soft);
+  padding: .6rem .85rem; border-radius: 8px; color: var(--ca-text); font-size: .9rem; margin: .4rem 0 .8rem;
+}
+.ca-note.muted { border-left-color: var(--ca-text-2); background: rgba(255,255,255,0.04); color: var(--ca-text-2); }
+
+/* Mastery heatmap */
+.ca-heat { display: grid; grid-template-columns: 210px 1fr; gap: .45rem .9rem; align-items: center; }
+.ca-heat-domain { color: var(--ca-text); font-size: .86rem; font-weight: 600; display: flex; gap: .45rem; align-items: center; }
+.ca-heat-domain small { color: var(--ca-text-2); font-weight: 500; }
+.ca-heat-row { display: flex; flex-wrap: wrap; gap: 4px; }
+.ca-cell {
+  width: 52px; height: 38px; border-radius: 4px; display: flex; align-items: center; justify-content: center;
+  font-size: .78rem; font-weight: 650; color: #ffffff; cursor: default; position: relative;
+  transition: transform .12s ease, box-shadow .12s ease;
+}
+.ca-cell:hover { transform: translateY(-2px); box-shadow: 0 0 0 2px var(--ca-surface), 0 0 0 4px var(--ca-accent); }
+.ca-cell.m0 { background: var(--ca-m0); color: var(--ca-text-2); outline: 1px dashed rgba(255,255,255,.18); outline-offset: -1px; }
+.ca-cell.m1 { background: var(--ca-m1); }
+.ca-cell.m2 { background: var(--ca-m2); }
+.ca-cell.m3 { background: var(--ca-m3); color: #0B1026; }
+.ca-legend { display: flex; flex-wrap: wrap; gap: 1rem; margin-top: .8rem; color: var(--ca-text-2); font-size: .8rem; }
+.ca-legend span { display: inline-flex; align-items: center; gap: .4rem; }
+.ca-legend i { width: 14px; height: 14px; border-radius: 3px; display: inline-block; }
+
+/* Tables */
+.ca-table-wrap { overflow-x: auto; }
+.ca-table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+.ca-table th { text-align: left; color: var(--ca-text-2); font-weight: 600; padding: .45rem .6rem; border-bottom: 1px solid var(--ca-border); white-space: nowrap; }
+.ca-table td { padding: .45rem .6rem; border-bottom: 1px solid rgba(255,255,255,0.05); color: var(--ca-text); vertical-align: top; }
+.ca-table tr:hover td { background: rgba(255,255,255,0.03); }
+.ca-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+/* Lists */
+.ca-list { margin: 0; padding-left: 1.1rem; color: var(--ca-text); }
+.ca-list li { margin: .2rem 0; }
+.ca-muted { color: var(--ca-text-2); }
+
+/* Narrow screens */
+@media (max-width: 760px) {
+  .ca-heat { grid-template-columns: 1fr; }
+  .ca-title { font-size: 1.6rem; }
+}
