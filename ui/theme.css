@@ -113,6 +113,19 @@ html, body, [class*="css"] {
 .ca-table tr:hover td { background: rgba(255,255,255,0.03); }
 .ca-table .num { text-align: right; font-variant-numeric: tabular-nums; }
 
+/* Answer feedback */
+.ca-opt { border: 1px solid var(--ca-border); border-radius: 10px; padding: .55rem .75rem; margin: .35rem 0; font-size: .9rem; }
+.ca-opt.ok { border-color: rgba(83, 197, 86, .55); background: rgba(83, 197, 86, .07); }
+.ca-opt.bad { border-color: rgba(220, 60, 61, .55); background: rgba(220, 60, 61, .07); }
+
+/* Learning path rows */
+.ca-lesson { display: flex; align-items: center; gap: .7rem; padding: .15rem 0; }
+.ca-lesson-status { font-size: 1.1rem; width: 1.6rem; text-align: center; }
+.ca-lesson-title { font-weight: 620; color: var(--ca-text); }
+.ca-lesson-title.locked { color: var(--ca-text-2); }
+.ca-lesson-meta { color: var(--ca-text-2); font-size: .8rem; }
+.ca-section-supp { border-left: 3px dashed var(--ca-text-2); padding-left: .8rem; }
+
 /* Lists */
 .ca-list { margin: 0; padding-left: 1.1rem; color: var(--ca-text); }
 .ca-list li { margin: .2rem 0; }

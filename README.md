@@ -9,10 +9,15 @@ It runs entirely on your computer, and your progress stays in a local SQLite fil
 ## What works today
 - **Dashboard:** learning-path progress, a readiness indicator (with the formula shown), XP and level,
   daily goal, streak with freezes, a mastery heatmap for all 30 task statements, and the official blueprint.
+- **Learning Path:** 30 lessons, one per official exam objective, in a beginner-friendly order, plus two
+  optional foundation lessons marked "not on the exam". Each lesson has a plain explanation, a diagram, a
+  banking / insurance / IT scenario, common mistakes, exam tips, interview practice, a hands-on lab where the
+  objective needs one, and a knowledge check that explains every option. Pass the check to open the next lesson,
+  or press "Teach me again" for a different explanation.
 - **Settings:** your name, daily goal, exam date, domain weights (official by default), AI connection check,
   progress export (JSON / CSV) and reset.
 
-Lessons, quizzes, revision, games, mock exams and the AI tutor are added in later milestones.
+Quizzes, revision, games, mock exams and the AI tutor are added in later milestones.
 
 ## Setup
 

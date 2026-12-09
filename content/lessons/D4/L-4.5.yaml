@@ -1,0 +1,186 @@
+id: L-4.5
+domain: D4
+task_statements: ["4.5"]
+order: 5
+title: "Batch processing with the Message Batches API"
+level: intermediate
+est_minutes: 25
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 4.5; Claude API docs: Message Batches"
+last_reviewed: 2026-12-09
+prerequisites: ["L-4.4"]
+
+objectives:
+  - "Decide when a job suits the Message Batches API and when it needs synchronous calls."
+  - "Use custom_id to match results to requests, and resubmit only the failures."
+  - "Explain why multi-turn tool calling doesn't fit inside one batch request."
+  - "Plan prompt refinement on a sample and submission timing around an SLA."
+
+simple_explanation: |
+  Normally you send one request and wait seconds for the answer. The **Message Batches API** lets you
+  send many requests at once (thousands) and collect the results later. In exchange for waiting, it
+  costs **about half** as much as normal calls. Results arrive within **24 hours**, often much
+  sooner, but there is **no latency guarantee**.
+
+  So the question is always: **can this job wait?**
+
+  - Overnight report generation, re-classifying last month's tickets, extracting fields from an
+    archive of documents → great for batches.
+  - A check that blocks a developer's merge, or a customer waiting in a chat → not a batch job; it
+    needs a normal synchronous call.
+
+  Each request in a batch carries a **`custom_id`** you choose (for example the document ID). Results
+  can come back in any order, so you match them by `custom_id`. When some requests fail, you
+  **resubmit only those**, possibly with a fixed prompt – not the whole batch.
+
+  One batch request is a **single** Messages call. If the task needs several turns – Claude asks for
+  a tool, your code runs it, Claude continues – that loop can't happen inside one batch request.
+
+  Before running 50,000 documents, **refine the prompt on a small sample** first. And if results are
+  needed by 8 a.m., submit early enough that even a slow batch finishes in time.
+
+why_it_matters: |
+  Choosing batch vs real-time is an architecture decision with big cost and user-experience effects.
+  The exam checks that you match the API to the latency need, and that you can run large jobs safely:
+  correlation IDs, partial resubmission and testing on samples first.
+
+how_claude_uses_it: |
+  Each batch request contains normal Messages API parameters (model, max_tokens, system, messages,
+  tools). The model processes each one independently, exactly as it would a single call. The batch
+  just changes when it runs and how much it costs.
+
+key_concepts:
+  - term: "Message Batches API"
+    definition: "Asynchronous processing of many Messages requests at roughly half the price, finishing within 24 hours, with no latency SLA."
+  - term: "custom_id"
+    definition: "Your identifier on each batch request, used to match results (which may come back in any order)."
+  - term: "Latency-tolerant workload"
+    definition: "A job where nobody is waiting for the answer right now, such as overnight reports."
+  - term: "Partial resubmission"
+    definition: "Sending only the failed requests again, possibly with a corrected prompt."
+
+business_scenario:
+  industry: banking
+  title: "Nightly transaction categorisation"
+  text: |
+    A bank categorises the previous day's card transactions for customers' spending insights, which
+    must be ready by 7 a.m. The team moved the job from 200,000 synchronous calls to the Message
+    Batches API and cut the cost roughly in half. Each request's custom_id is the transaction ID. The
+    batch is submitted at 1 a.m., giving a wide margin. Requests that error or fail validation are
+    collected by custom_id and resubmitted in a small second batch. The fraud-alert explanation shown
+    live in the mobile app stays on synchronous calls, because a customer is waiting.
+
+diagram:
+  kind: graphviz
+  caption: "Batch the work that can wait; keep blocking, interactive work synchronous."
+  source: |
+    digraph G {
+      q [label="Can the job wait\n(hours)?"];
+      batch [label="Message Batches API\n~50% cost, ≤24 h, no SLA"];
+      sync [label="Synchronous\nMessages API"];
+      ids [label="custom_id per request"];
+      res [label="Match results by custom_id"];
+      redo [label="Resubmit failures only"];
+      q -> batch [label="yes"];
+      q -> sync [label="no (user or merge waiting)"];
+      batch -> ids -> res -> redo;
+    }
+
+implementation: |
+  1. Classify the workload: is anyone blocked waiting for results? If yes, don't batch it.
+  2. Refine the prompt on a sample of 50–200 items using normal calls.
+  3. Build the requests with a meaningful custom_id each (e.g. the document or transaction ID).
+  4. Submit early enough that a slow batch (up to 24 h) still meets the deadline.
+  5. Poll or check the batch status; when it ends, read the results and match them by custom_id.
+  6. Collect errored, expired or invalid results and resubmit only those, adjusting the prompt if needed.
+  7. For tasks that need tool calls across turns, use synchronous calls (or restructure into single-turn steps).
+
+code:
+  language: python
+  caption: "Creating a batch and matching results by custom_id (illustrative)."
+  runnable: false
+  source: |
+    import os
+    import anthropic
+
+    client = anthropic.Anthropic()
+    batch = client.messages.batches.create(
+        requests=[
+            {
+                "custom_id": txn["id"],
+                "params": {
+                    "model": os.environ["MODEL_ID"],
+                    "max_tokens": 200,
+                    "system": CATEGORISE_PROMPT,
+                    "messages": [{"role": "user", "content": txn["description"]}],
+                },
+            }
+            for txn in transactions
+        ]
+    )
+
+    # Later, once batch.processing_status == "ended":
+    failed = []
+    for result in client.messages.batches.results(batch.id):
+        if result.result.type == "succeeded":
+            save_category(result.custom_id, result.result.message.content[0].text)
+        else:                                   # errored, expired or canceled
+            failed.append(result.custom_id)
+    # Resubmit only the ids in `failed`.
+
+common_mistakes:
+  - mistake: "Using batches for a pre-merge check or live chat to save money."
+    fix: "Batches have no latency guarantee. Anything a person is waiting on needs synchronous calls."
+  - mistake: "Matching results to inputs by position."
+    fix: "Results can arrive in any order. Use custom_id."
+  - mistake: "Resubmitting the whole batch when a few requests fail."
+    fix: "Resubmit only the failed custom_ids, with a fixed prompt if the failure was a prompt problem."
+
+exam_tips:
+  - "Key facts the exam uses: about 50% cheaper, results within 24 hours, no latency SLA, custom_id for correlation."
+  - "'Blocking' or 'developer waiting' in the scenario rules out batches. 'Overnight', 'weekly report' points to batches."
+  - "A workflow needing several tool-call turns can't run as one batch request."
+
+interview_questions:
+  - q: "When would you use the Message Batches API?"
+    a: "For large, latency-tolerant jobs like overnight reports, back-fills or archive extraction, where halving the cost matters and results within 24 hours are fine. Not for anything a user or a pipeline step is blocked on, because there's no latency SLA."
+  - q: "How do you handle failures in a large batch?"
+    a: "Match every result by custom_id, collect the ones that errored, expired or failed validation, fix the cause if it's the prompt, and resubmit only those requests in a new batch. Testing the prompt on a sample first keeps that failure set small."
+
+lab:
+  title: "Plan and run a small extraction batch"
+  exercise: EX3
+  goal: "Run the invoice extractor as a batch, correlate results by custom_id and resubmit failures."
+  steps:
+    - "Pick 10 invoice texts and give each an ID such as INV-001."
+    - "Test your extraction prompt on 3 of them with normal calls and fix any issues."
+    - "Create a batch with one request per invoice, using the invoice ID as custom_id."
+    - "When the batch ends, store succeeded results by custom_id and list the rest."
+    - "Deliberately break one request (e.g. max_tokens too small), then resubmit only that one with a fix."
+  self_check:
+    - "Your results are matched by custom_id, not by list position."
+    - "Only the failed request was resubmitted."
+    - "You can say which of your company's jobs should and shouldn't use batches, and why."
+  expected_result: |
+    The batch completes asynchronously. Every result maps to its invoice via custom_id. The one
+    broken request shows up as a failure and succeeds after a targeted resubmission.
+
+reteach:
+  analogy: |
+    Sending laundry to a service that returns it by tomorrow is cheaper than an express wash while
+    you wait. You wouldn't send the shirt you need for a meeting in an hour. Each bag gets a name tag
+    so it comes back to the right person, and if one item is stained you send just that item back.
+    Batches, custom_id and partial resubmission work the same way.
+  industry_example:
+    industry: insurance
+    title: "Quarterly policy-wording review"
+    text: |
+      An insurer checks 30,000 policy documents each quarter for outdated clauses. It runs as a batch
+      over a weekend with the policy number as custom_id. The broker-facing assistant that explains a
+      clause during a phone call stays synchronous.
+  contrast:
+    tempting: "Move every Claude call to batches because it halves the cost."
+    correct: "Batch only latency-tolerant work; keep anything someone waits on synchronous."
+    why: "Batches can take up to 24 hours with no latency guarantee."
+
+knowledge_check: ["Q-4.5-01", "Q-4.5-02", "Q-4.5-03"]

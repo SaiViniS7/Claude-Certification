@@ -50,6 +50,7 @@ with db.get_conn() as conn:
 
 pages = [
     st.Page("views/dashboard.py", title="Dashboard", icon=":material/space_dashboard:", default=True),
+    st.Page("views/learning_path.py", title="Learning Path", icon=":material/school:"),
     st.Page("views/settings.py", title="Settings", icon=":material/settings:"),
 ]
 nav = st.navigation(pages)
@@ -64,5 +65,11 @@ with st.sidebar:
     st.caption(f"Level {level.index} · {level.name}")
     st.progress(level.progress, text=f"{level.xp} XP" + (f" · {level.xp_to_next} to next level" if level.next_floor else ""))
     st.caption(f"🔥 {streak['current']}-day streak · 🧊 {streak['freezes']} freeze{'s' if streak['freezes'] != 1 else ''}")
+
+    from core.content import load_bank
+
+    _issues = load_bank().issues
+    if _issues:
+        st.warning(f"{len(_issues)} content item(s) failed validation and are hidden. Run scripts/validate_content.py.")
 
 nav.run()

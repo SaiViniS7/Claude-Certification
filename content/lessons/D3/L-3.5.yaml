@@ -1,0 +1,148 @@
+id: L-3.5
+domain: D3
+task_statements: ["3.5"]
+order: 29
+title: "Iterative refinement: examples, tests and the interview pattern"
+level: intermediate
+est_minutes: 25
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 3.5; Claude Code docs: common workflows, best practices"
+last_reviewed: 2026-12-09
+prerequisites: []
+
+objectives:
+  - "Use 2–3 concrete input/output examples when prose descriptions give inconsistent results."
+  - "Run test-driven iteration: write tests first, then share the failures."
+  - "Use the interview pattern so Claude surfaces considerations before implementing."
+  - "Decide when to send all issues in one message and when to fix them one at a time."
+
+simple_explanation: |
+  Claude rarely gets a non-trivial change perfect on the first try. The skill is in **how you give
+  feedback**, so each round gets closer. Four techniques:
+
+  **1. Show, don't describe.** If "normalise the policy numbers" keeps being read differently, give
+  2–3 concrete examples:
+  `"pol-00123 " → "POL-000123"`, `"POL123" → "POL-000123"`, `null → null`.
+  Examples remove the ambiguity that prose leaves.
+
+  **2. Test-driven iteration.** Write the tests *first*: expected behaviour, edge cases, even
+  performance limits. Then ask Claude to make them pass, and paste the **actual failures** back.
+  A failing test is precise feedback: the input, the expected value and what came out.
+
+  **3. The interview pattern.** In an unfamiliar area, ask Claude to **ask you questions** before it
+  writes code: "Before implementing this cache, ask me what you need to know." It may raise things
+  you hadn't thought of: when entries go stale, what happens if the backend is down.
+
+  **4. One message or one at a time?**
+  - Issues that **interact** (fixing one changes the other) → describe them **all in one detailed
+    message**, so the fix handles them together.
+  - Issues that are **independent** → fix them **one by one**, checking each result.
+
+why_it_matters: |
+  Vague feedback like "still not right, try again" burns rounds without converging. Concrete
+  examples, failing tests and up-front questions turn each iteration into a precise correction.
+  Splitting or grouping issues correctly avoids fixes that undo each other. These habits are what
+  make Claude Code productive on real, messy tasks.
+
+how_claude_uses_it: |
+  Claude generalises well from concrete examples, so a few input/output pairs pin down a
+  transformation better than a paragraph of rules. Test output gives it exact evidence of what is
+  wrong. When asked to interview you first, it uses its broad knowledge of the domain to list the
+  decisions you need to make before code is written.
+
+key_concepts:
+  - term: "Input/output examples"
+    definition: "2–3 concrete before/after pairs that define a transformation when prose is read inconsistently."
+  - term: "Test-driven iteration"
+    definition: "Write tests covering behaviour, edge cases and performance first, then iterate by sharing failures."
+  - term: "Interview pattern"
+    definition: "Ask Claude to question you before implementing, to surface considerations you may have missed."
+  - term: "Interacting vs independent issues"
+    definition: "Interacting issues go in one detailed message; independent issues are fixed one at a time."
+
+business_scenario:
+  industry: insurance
+  title: "Migrating legacy policy records"
+  text: |
+    An insurer was migrating 2 million policy records from a legacy system. The first instruction,
+    "clean up the policy numbers and dates", gave a different format every run. The developer
+    switched to three input/output examples and a test file covering blank dates, two-digit years
+    and null policy holders. Claude ran the tests, saw four failures, and fixed them in one round.
+    For the new deduplication step, an area the developer didn't know well, she asked Claude to
+    interview her first. It asked which record wins when two match, and whether cancelled policies
+    count. Later, two bugs remained: the date fix changed which records matched as duplicates, so she
+    described both in one message. A separate typo in a log message was fixed on its own.
+
+diagram:
+  kind: graphviz
+  caption: "Each round gives Claude precise feedback instead of 'try again'."
+  source: |
+    digraph G {
+      rankdir=TB;
+      start  [label="Unclear or new task"];
+      intv   [label="Interview: Claude asks\nclarifying questions"];
+      tests  [label="Write tests +\n2-3 input/output examples"];
+      impl   [label="Claude implements"];
+      run    [label="Run tests"];
+      fail   [label="Share exact failures\n(interacting issues together)"];
+      done   [label="All tests pass"];
+      start -> intv -> tests -> impl -> run;
+      run -> fail [label="failures"];
+      fail -> impl;
+      run -> done [label="green"];
+    }
+
+implementation: |
+  1. **Unfamiliar area?** Start with "Before you write code, ask me the questions you need answered."
+  2. **Write tests first** for normal cases, edge cases (nulls, empty strings, boundaries) and any
+     performance requirement.
+  3. **Add 2–3 input/output examples** to the prompt for any transformation.
+  4. **Ask Claude to implement and run the tests.**
+  5. **Paste the real failures**, not a summary. For a new edge case, give the exact input and the
+     expected output.
+  6. **Group or split:** if two problems affect each other, describe both in one message; if they
+     are independent, handle them one at a time.
+
+common_mistakes:
+  - mistake: "Rewriting the prose description again and again when results are inconsistent."
+    fix: "Give 2–3 concrete input/output examples. They remove the ambiguity prose leaves."
+  - mistake: "Saying 'it's still broken, please fix' after a failed run."
+    fix: "Paste the specific test failures, or a test case with input and expected output."
+  - mistake: "Sending interacting bugs one per message."
+    fix: "Describe interacting issues together so the fix accounts for how they affect each other."
+  - mistake: "Asking for an implementation in an unfamiliar domain straight away."
+    fix: "Use the interview pattern so design questions (failure modes, invalidation) come up first."
+
+exam_tips:
+  - "'Prose descriptions are interpreted inconsistently' → provide 2–3 concrete input/output examples."
+  - "'Edge case keeps failing (e.g. null values)' → give a specific test case with input and expected output."
+  - "'Unfamiliar domain, considerations you might miss' → interview pattern."
+  - "Watch the wording: 'fixes interact' → one detailed message; 'independent issues' → sequential."
+
+interview_questions:
+  - q: "Claude keeps producing slightly different output formats for a data transformation. What do you do?"
+    a: "Stop rewording the description and give two or three concrete input/output examples, including an edge case such as a null or blank value. Then back it with tests so each run is checked against the same expected results."
+  - q: "When would you put several bugs in one message, and when would you split them?"
+    a: "If the bugs interact, so that fixing one changes the behaviour of the other, I describe them together in one detailed message so the fix handles both. If they are independent, I fix them one at a time, which keeps each change small and easy to verify."
+
+reteach:
+  analogy: |
+    Teaching a new colleague to fill a form: you could describe the rules for ten minutes, or show
+    three filled-in forms. Then you let them try, mark the mistakes in red (failing tests), and
+    before a tricky form you let them ask questions first (the interview). If two boxes depend on
+    each other, you explain both at once.
+  industry_example:
+    industry: enterprise_it
+    title: "Normalising hostnames in a CMDB import"
+    text: |
+      An IT team importing servers into a configuration database asked Claude to "standardise the
+      hostnames". Results varied. They gave three examples ("WEB01.corp.local" → "web01",
+      "db-02 " → "db-02", "" → null) and a test file. Claude passed all but one test, an
+      uppercase domain suffix, and fixed it after seeing the failure. For a new caching layer in
+      the import tool, they asked Claude to interview them first about stale entries and outages.
+  contrast:
+    tempting: "Rewrite the instructions in more detail each time the output is wrong."
+    correct: "Give concrete input/output examples and share the exact failing test cases."
+    why: "Examples and failures are unambiguous evidence; more prose often adds more ways to misread."
+
+knowledge_check: ["Q-3.5-01", "Q-3.5-02", "Q-3.5-03"]

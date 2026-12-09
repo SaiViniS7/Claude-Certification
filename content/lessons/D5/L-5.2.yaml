@@ -1,0 +1,168 @@
+id: L-5.2
+domain: D5
+task_statements: ["5.2"]
+order: 20
+title: "When to escalate, and when to ask instead of guess"
+level: intermediate
+est_minutes: 20
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 5.2; Anthropic prompt engineering docs (be clear and direct, use examples)"
+last_reviewed: 2026-12-09
+prerequisites: []
+
+objectives:
+  - "Name the three reliable escalation triggers: an explicit request for a human, a policy exception or gap, and no meaningful progress."
+  - "Explain why sentiment and the model's self-reported confidence are poor escalation signals."
+  - "Handle a frustrated customer with a straightforward issue: acknowledge, offer to resolve, escalate if they ask again."
+  - "Ask for more identifiers when a lookup returns several matching customers, instead of picking one."
+  - "Write explicit escalation criteria with few-shot examples in the system prompt."
+
+simple_explanation: |
+  A support agent has two ways to fail. It can **escalate too much**, handing easy cases to busy
+  humans. Or it can **escalate too little**, trying to handle cases it has no authority to decide.
+  Good escalation follows a few clear rules.
+
+  **Escalate when:**
+
+  - **The customer explicitly asks for a human.** Do it straight away. Don't investigate first or
+    argue.
+  - **Policy has an exception or a gap.** The request needs a decision the policy doesn't cover,
+    for example a competitor price match when the policy only covers price drops on your own site.
+  - **You can't make meaningful progress.** The agent has tried the reasonable steps and is stuck.
+
+  **Don't escalate just because:**
+
+  - **The customer sounds angry.** Sentiment tells you how someone feels, not how hard the case
+    is. A furious customer with a simple refund should get the refund. Acknowledge the frustration,
+    offer to fix it, and escalate only if they repeat that they want a person.
+  - **The model says it's unsure.** Self-reported confidence scores are poorly calibrated. Agents
+    are often confidently wrong on the hard cases.
+
+  **Ambiguity is not a reason to guess.** If `get_customer` returns three "J. Smith" accounts, ask
+  for another identifier (account number, date of birth, postcode). Never pick the "most likely"
+  match.
+
+  The way to make all this reliable is to write **explicit escalation criteria with a few worked
+  examples** into the system prompt.
+
+why_it_matters: |
+  Escalation calibration drives the two numbers support teams care about: first-contact resolution
+  and costly mistakes. Over-escalating wastes human time and misses resolution targets.
+  Under-escalating lets an agent make policy decisions it has no authority to make. Guessing between
+  matching customers can expose one customer's data to another or refund the wrong account.
+
+how_claude_uses_it: |
+  Claude decides when to call escalate_to_human from the criteria and examples in its system prompt.
+  Vague guidance ("escalate complex cases") leaves the boundary to guesswork. Named triggers plus 3–4
+  short examples, each showing why one action beats a plausible alternative, give Claude a decision
+  rule it applies consistently. Claude can also be told exactly what to do with multiple matches:
+  ask a clarifying question rather than choose.
+
+key_concepts:
+  - term: "Escalation trigger"
+    definition: "A condition that means a human should take over: an explicit request for a human, a policy exception or gap, or no meaningful progress."
+  - term: "Policy gap"
+    definition: "A request the written policy doesn't address (e.g. matching a competitor's price when policy only covers own-site price drops). The agent shouldn't invent a rule."
+  - term: "Sentiment-based escalation"
+    definition: "Escalating when the customer sounds upset. Unreliable, because emotion doesn't measure case complexity."
+  - term: "Disambiguation"
+    definition: "Asking for an extra identifier when a lookup returns several possible matches, instead of guessing."
+
+business_scenario:
+  industry: insurance
+  title: "Home-insurance support agent with the wrong escalation rules"
+  text: |
+    An insurer's support agent was told to "escalate when the customer is upset or when you are
+    less than 70% confident". Angry customers with simple requests, like resending a policy
+    document, went to the human queue, which tripled in size. Meanwhile a polite customer asked the
+    agent to cover a garden wall under a policy that says nothing about boundary walls, and the agent
+    approved it with high self-reported confidence. The team replaced the rules with three named
+    triggers (explicit request for a human, policy exception or silence, no progress after the
+    standard steps) and four short examples. Simple requests were resolved directly, and coverage
+    questions the policy didn't answer went to underwriters.
+
+diagram:
+  kind: graphviz
+  caption: "Escalation decisions follow named triggers, not mood or self-reported confidence."
+  source: |
+    digraph G {
+      rankdir=TB;
+      req     [label="Customer request"];
+      human   [label="Explicitly asks\nfor a human?"];
+      multi   [label="Lookup returns\nseveral matches?"];
+      policy  [label="Policy covers\nthis request?"];
+      prog    [label="Can make\nmeaningful progress?"];
+      ask     [label="Ask for another\nidentifier"];
+      esc     [label="Escalate with a\nstructured handoff"];
+      resolve [label="Resolve\n(acknowledge feelings)"];
+      req -> human;
+      human -> esc [label="yes"];
+      human -> multi [label="no"];
+      multi -> ask [label="yes"];
+      multi -> policy [label="no"];
+      policy -> esc [label="no / unclear"];
+      policy -> prog [label="yes"];
+      prog -> resolve [label="yes"];
+      prog -> esc [label="no"];
+    }
+
+implementation: |
+  1. **Write the triggers into the system prompt** as a short list: explicit human request
+     (escalate immediately), policy exception or silence, no meaningful progress after the standard
+     steps.
+  2. **Write the non-triggers too:** negative sentiment alone, the model's own uncertainty, or a
+     case simply looking long.
+  3. **Add 3–4 few-shot examples** for the boundary cases, each with a one-line reason: angry
+     customer + simple refund → resolve; polite customer + competitor price match → escalate;
+     customer asks for a person → escalate now.
+  4. **Add a disambiguation rule:** when a lookup returns more than one match, ask for an extra
+     identifier and don't reveal details of the other matches.
+  5. **Make the handoff useful:** when escalating, pass customer ID, the issue, what was tried and
+     a recommended action, because the human may not see the transcript.
+  6. **Measure:** review a sample of escalated and resolved cases each week and update the examples
+     where the boundary is still wrong.
+
+common_mistakes:
+  - mistake: "Escalating automatically when sentiment analysis detects frustration."
+    fix: "Acknowledge the frustration and offer to resolve. Escalate if the customer asks for a human again, or a real trigger applies."
+  - mistake: "Routing to humans when the model's self-reported confidence is low."
+    fix: "Use explicit criteria with examples. Self-reported confidence is poorly calibrated, especially on hard cases."
+  - mistake: "Investigating first when the customer has clearly asked for a person."
+    fix: "Honour explicit requests for a human immediately, with a structured handoff."
+  - mistake: "Picking the most recently active account when several customers match."
+    fix: "Ask for an additional identifier, such as account number or date of birth."
+
+exam_tips:
+  - "Distractors to spot: sentiment thresholds, self-reported confidence scores, and training a separate classifier before trying explicit criteria."
+  - "'Policy only mentions X, customer asks for Y' is a policy gap. The answer is escalate, not deny or approve by analogy."
+  - "If the customer demands a human, the right answer escalates now. If they're only frustrated and the fix is simple, the right answer offers to resolve first."
+  - "Multiple matches always means 'ask for more identifiers'. Any heuristic choice (most recent, closest name) is wrong."
+
+interview_questions:
+  - q: "How would you decide when a support agent should escalate?"
+    a: "Use explicit triggers: the customer asks for a human (escalate immediately), the request falls into a policy exception or gap, or the agent can't make progress after the standard steps. Write them into the system prompt with a few examples of boundary cases, and pass a structured handoff so the human doesn't start from zero."
+  - q: "Why not escalate when the customer is angry, or when the model is unsure?"
+    a: "Neither measures case complexity. Angry customers often have simple problems the agent can fix right away, and self-reported confidence is poorly calibrated, so the agent can be confident on exactly the cases it gets wrong. Both signals escalate the wrong cases."
+
+reteach:
+  analogy: |
+    Think of a new bank teller. Their manager doesn't say "call me when a customer looks cross".
+    They say "call me if the customer asks for me, if it's something our rules don't cover, or if
+    you're stuck". And if two customers share a name, the teller asks for ID instead of guessing.
+    That is the whole escalation policy.
+  industry_example:
+    industry: banking
+    title: "Fee-refund agent and the duplicate names"
+    text: |
+      A bank's chat agent refunded overdraft fees. Two problems showed up. When a search for "Maria
+      Lopez" returned four customers, the agent picked the one with the latest login and once
+      discussed the wrong account. It also escalated every customer who used capital letters. The
+      bank added a rule to ask for the last four digits of the account number on multiple matches,
+      and replaced the sentiment rule with three triggers plus examples. Wrong-account incidents
+      stopped and the human queue shrank.
+  contrast:
+    tempting: "Escalate when sentiment turns negative or the model's confidence drops below a threshold."
+    correct: "Escalate on an explicit human request, a policy gap or exception, or no progress, defined with examples in the prompt."
+    why: "Mood and self-reported confidence don't track case complexity; named triggers do."
+
+knowledge_check: ["Q-5.2-01", "Q-5.2-02", "Q-5.2-03"]

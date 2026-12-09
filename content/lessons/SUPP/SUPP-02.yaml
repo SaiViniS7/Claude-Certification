@@ -1,0 +1,144 @@
+id: SUPP-02
+domain: SUPP
+order: 0
+title: "Messages API basics: roles, system prompts and stop reasons"
+level: beginner
+est_minutes: 20
+source_type: supplementary
+reference: "Claude API docs: Messages API, handling stop reasons"
+last_reviewed: 2026-12-09
+prerequisites: ["SUPP-01"]
+
+objectives:
+  - "Describe the parts of a Messages API request: model, max_tokens, system, messages, tools."
+  - "Explain user and assistant roles and why the API is stateless."
+  - "Read stop_reason to know why Claude stopped."
+
+simple_explanation: |
+  A Messages API request is a small JSON document:
+
+  - **model** – which Claude model to use (keep it in config).
+  - **max_tokens** – the most output Claude may produce in this reply.
+  - **system** – the system prompt: the role, rules and context for the whole conversation.
+  - **messages** – the conversation so far, as turns with a **role** (`user` or `assistant`) and
+    **content** (text, images, tool results…).
+  - **tools** (optional) – tools Claude may ask your code to run.
+
+  The API is **stateless**: it remembers nothing between calls. To continue a conversation you send
+  the whole history again, including Claude's earlier replies.
+
+  The reply contains **content blocks** (text, or `tool_use` when Claude wants a tool) and a
+  **stop_reason** that says why it stopped:
+
+  - `end_turn` – Claude finished its answer.
+  - `tool_use` – Claude wants your code to run a tool and send back the result.
+  - `max_tokens` – it ran out of room; the answer may be cut off.
+  - `stop_sequence` – it hit one of your custom stop strings.
+
+  There are a few other values (for example `refusal` and `pause_turn`). Good code handles each one
+  explicitly instead of assuming the reply is complete.
+
+why_it_matters: |
+  Everything else in this course – agent loops, structured output, batches – is built from these
+  pieces. Agentic loops (task 1.1, on the exam) depend on reading stop_reason correctly, so this lesson
+  is a foundation for it.
+
+how_claude_uses_it: |
+  Claude reads the system prompt and the full message history on every call, then generates the next
+  assistant turn. It sets stop_reason to tell your code what should happen next: show the answer, run a
+  tool, or deal with a cut-off reply.
+
+key_concepts:
+  - term: "System prompt"
+    definition: "Instructions and context that apply to the whole conversation, sent in the system field."
+  - term: "Stateless API"
+    definition: "Each request must include the full conversation history; the API stores nothing between calls."
+  - term: "stop_reason"
+    definition: "Why the reply ended: end_turn, tool_use, max_tokens, stop_sequence, and a few others."
+  - term: "Content block"
+    definition: "One piece of a message, such as text, tool_use or tool_result."
+
+business_scenario:
+  industry: banking
+  title: "A balance-enquiry assistant"
+  text: |
+    A bank prototypes a balance assistant. The first version forgot what the customer said two messages
+    ago, because the developer sent only the latest message on each call. Sending the full history fixed
+    it. Later, some long answers were cut off mid-sentence. Checking for stop_reason == "max_tokens" let
+    the app ask for a continuation instead of showing a broken answer.
+
+diagram:
+  kind: graphviz
+  caption: "Each call sends the whole conversation; stop_reason tells your code what to do next."
+  source: |
+    digraph G {
+      req [label="Request: model, max_tokens,\nsystem, messages[], tools[]"];
+      claude [label="Claude"];
+      resp [label="Response: content blocks\n+ stop_reason"];
+      done [label="end_turn → show answer"];
+      tool [label="tool_use → run tool,\nsend tool_result"];
+      cut [label="max_tokens → handle\ncut-off reply"];
+      req -> claude -> resp;
+      resp -> done; resp -> tool; resp -> cut;
+    }
+
+implementation: |
+  1. Keep the conversation as a list of {role, content} turns in your app.
+  2. On each call, send the system prompt and the full list.
+  3. Append Claude's reply to the list before the next user turn.
+  4. Branch on stop_reason: show the answer, run tools, or handle truncation.
+  5. Read the model ID from configuration, not from code.
+
+code:
+  language: python
+  caption: "A minimal call and stop_reason check (illustrative)."
+  runnable: false
+  source: |
+    import os
+    import anthropic
+
+    client = anthropic.Anthropic()
+    history = [{"role": "user", "content": "What's the balance on my savings account?"}]
+    reply = client.messages.create(
+        model=os.environ["MODEL_ID"],
+        max_tokens=500,
+        system="You are a bank's balance assistant. Never guess numbers.",
+        messages=history,
+    )
+    history.append({"role": "assistant", "content": reply.content})
+    if reply.stop_reason == "max_tokens":
+        print("The reply was cut off.")
+
+common_mistakes:
+  - mistake: "Sending only the newest message and expecting Claude to remember earlier ones."
+    fix: "The API is stateless: send the full history on every call."
+  - mistake: "Treating every reply as complete."
+    fix: "Check stop_reason; max_tokens means the answer was cut off, tool_use means a tool must run."
+
+exam_tips:
+  - "Background only, but stop_reason values tool_use and end_turn reappear in the exam's agentic-loop questions (task 1.1)."
+
+interview_questions:
+  - q: "What does it mean that the Messages API is stateless?"
+    a: "The server keeps no conversation memory between requests. The client must send the system prompt and the full message history every time, including Claude's previous replies and any tool results."
+  - q: "How should code react to stop_reason?"
+    a: "Branch on it explicitly: end_turn means the answer is done, tool_use means run the requested tools and send the results back, max_tokens means the reply was truncated, and other values such as refusal need their own handling."
+
+reteach:
+  analogy: |
+    Calling a support line where every call reaches a new agent with no notes: you'd have to repeat
+    the whole story each time. That's the stateless API. At the end of each call the agent tells you
+    why it ended: "all done", "I need you to fetch a document", or "we ran out of time".
+  industry_example:
+    industry: insurance
+    title: "Claims chat history"
+    text: |
+      An insurer's claims chatbot stores the conversation on its own server and sends it with every
+      request. When stop_reason is tool_use, the app looks up the policy and sends the result back, and
+      Claude then finishes its answer.
+  contrast:
+    tempting: "The API remembers the conversation, so send only the new message."
+    correct: "Send the full history every time and branch on stop_reason."
+    why: "The API keeps no state between calls."
+
+knowledge_check: ["Q-SUPP-02-01", "Q-SUPP-02-02"]

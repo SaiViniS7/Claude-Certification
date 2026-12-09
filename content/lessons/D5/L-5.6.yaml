@@ -1,0 +1,237 @@
+id: L-5.6
+domain: D5
+task_statements: ["5.6"]
+order: 24
+title: "Provenance and uncertainty in multi-source synthesis"
+level: advanced
+est_minutes: 30
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 5.6 and exercise 4; Anthropic docs: tool use with JSON schemas"
+last_reviewed: 2026-12-09
+prerequisites: []
+
+objectives:
+  - "Explain how summarisation loses source attribution, and preserve claim-source mappings through synthesis."
+  - "Annotate conflicting statistics with their sources instead of choosing one."
+  - "Require publication or collection dates so differences over time aren't read as contradictions."
+  - "Structure reports to separate well-established from contested findings."
+  - "Render each content type in a fitting format: tables for financial data, prose for news, lists for technical findings."
+
+simple_explanation: |
+  A research system gathers facts from many sources, then **synthesises** them into a report.
+  Each step that compresses text is a chance to lose **where a fact came from**. If the
+  document-analysis agent hands over a prose summary, the synthesis agent can't tell which
+  sentence came from which source. The final report then has claims with no citations, or worse,
+  the wrong citations.
+
+  The fix is **claim-source mappings**: each finding travels as a small structured record:
+
+  - the **claim**
+  - an **evidence excerpt**
+  - the **source** (URL or document name, page)
+  - the **publication or collection date**
+
+  The synthesis agent must **keep and merge** these records, not rewrite them as anonymous prose.
+
+  **Conflicts.** Two credible sources report different numbers. Don't pick one (not the most
+  recent, not the average, not the "bigger" source). Report both, each with its source, and say
+  they conflict. The analysis step can include both values and flag the conflict so the
+  coordinator decides how to reconcile.
+
+  **Dates.** "18% in 2019" and "31% in 2024" isn't a contradiction. It's change over time. Without
+  dates in the structured output, synthesis may call it a conflict.
+
+  **Report structure.** Put **well-established** findings (several agreeing sources) apart from
+  **contested** ones. Keep the sources' own wording and method notes. And show data in a fitting
+  form: financial figures as tables, news as prose, technical findings as lists.
+
+why_it_matters: |
+  A research report is only as useful as its traceability. Readers making lending, investment or
+  vendor decisions need to check a claim, see when the data was collected, and know when experts
+  disagree. Picking one number from a conflict, or losing the citation, gives false certainty, and
+  that is worse than admitting uncertainty.
+
+how_claude_uses_it: |
+  Claude can return findings as structured tool input that follows a JSON schema with required
+  source and date fields. When the synthesis prompt says to carry those records through, keep
+  conflicting values side by side and label sections 'established' and 'contested', Claude has
+  everything it needs to cite accurately. If the input is anonymous prose, no instruction can bring
+  the sources back.
+
+key_concepts:
+  - term: "Provenance"
+    definition: "Where a piece of information came from: source, location, date and method."
+  - term: "Claim-source mapping"
+    definition: "A structured record linking each claim to its evidence excerpt, source and date, kept through every agent."
+  - term: "Conflict annotation"
+    definition: "Reporting differing values from credible sources side by side with attribution, instead of picking one."
+  - term: "Temporal context"
+    definition: "Publication or collection dates that let readers tell change over time from genuine disagreement."
+
+business_scenario:
+  industry: banking
+  title: "SME lending market report with two default rates"
+  text: |
+    A bank's strategy team used a multi-agent research system to size the small-business lending
+    market. The draft report said the SME default rate was 3.4%, cited nobody, and dropped a
+    central-bank figure of 2.1%. Logs showed the analysis agent sending prose summaries to
+    synthesis, and the synthesis agent keeping the latest-looking number. The team required every
+    subagent to output claim, excerpt, source, page and collection period. The rebuilt report showed
+    both figures in a table with sources and periods (2.1% for 2023 loans, 3.4% for 2025 loans
+    from an industry survey with a different default definition). It moved the rate to a
+    'contested' section with method notes.
+
+diagram:
+  kind: graphviz
+  caption: "Structured claim-source records flow through synthesis; conflicts and dates are kept, not resolved silently."
+  source: |
+    digraph G {
+      rankdir=LR;
+      search  [label="Search subagent"];
+      docs    [label="Document analysis\nsubagent"];
+      recs    [label="Claim records:\nclaim, excerpt,\nsource, date"];
+      coord   [label="Coordinator\n(decides on conflicts)"];
+      synth   [label="Synthesis:\nmerge records,\nkeep both values"];
+      report  [label="Report:\nestablished | contested\ntables / prose / lists"];
+      search -> recs;
+      docs -> recs;
+      recs -> coord;
+      coord -> synth;
+      synth -> report;
+    }
+
+implementation: |
+  1. **Define a finding schema** that every research subagent must use: claim, evidence excerpt,
+     source URL or document name, page or section, publication date, data collection period, and
+     a short method note.
+  2. **Ask for conflicts explicitly.** The analysis agent includes all differing values with
+     `conflict: true` instead of choosing one; the coordinator decides how to handle them.
+  3. **Tell synthesis to merge records, not paraphrase them away.** Every sentence in the report
+     must point to at least one record.
+  4. **Compare dates before calling something a contradiction.** Different periods mean 'change
+     over time' unless the periods overlap.
+  5. **Structure the report:** an 'Established' section (agreeing, independent sources) and a
+     'Contested' section (conflicts with each source's wording and method).
+  6. **Pick the format per content type:** tables for figures, prose for narrative news, lists for
+     technical findings.
+
+code:
+  language: python
+  caption: "A finding schema that keeps claim-source mappings and dates (illustrative)."
+  runnable: false
+  source: |
+    import os
+    import anthropic
+
+    client = anthropic.Anthropic()
+
+    record_findings = {
+        "name": "record_findings",
+        "description": "Record every finding from the documents with its exact source and dates. "
+                       "If sources give different values for the same measure, record each one "
+                       "and set conflict to true. Never merge or pick between them.",
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "findings": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "claim": {"type": "string"},
+                            "evidence_excerpt": {"type": "string"},
+                            "source": {"type": "string", "description": "URL or document name"},
+                            "location": {"type": ["string", "null"], "description": "Page or section"},
+                            "publication_date": {"type": ["string", "null"], "description": "YYYY-MM-DD if known"},
+                            "collection_period": {"type": ["string", "null"], "description": "e.g. '2023 loans'"},
+                            "method_note": {"type": ["string", "null"]},
+                            "conflict": {"type": "boolean"},
+                        },
+                        "required": ["claim", "evidence_excerpt", "source", "location",
+                                     "publication_date", "collection_period", "method_note", "conflict"],
+                    },
+                }
+            },
+            "required": ["findings"],
+        },
+    }
+
+    def analyse(documents_text: str) -> list[dict]:
+        response = client.messages.create(
+            model=os.environ["MODEL_ID"],
+            max_tokens=4000,
+            tools=[record_findings],
+            messages=[{"role": "user", "content":
+                       "Extract findings on SME default rates using record_findings.\n\n" + documents_text}],
+        )
+        for block in response.content:
+            if block.type == "tool_use" and block.name == "record_findings":
+                return block.input["findings"]
+        return []
+
+    SYNTHESIS_RULES = """Merge the finding records into a report.
+    - Every sentence must cite at least one record's source.
+    - Put agreeing, independent findings under '## Established'.
+    - Put conflicting values under '## Contested', each with its source, period and method note.
+    - Values from different collection periods are a trend, not a conflict.
+    - Show numeric data as a table; keep news as short prose; technical findings as a list."""
+
+common_mistakes:
+  - mistake: "Passing prose summaries between agents and asking the report agent to 'add citations'."
+    fix: "Pass structured claim-source records from the start; sources lost in a summary can't be recovered later."
+  - mistake: "Resolving conflicting statistics by taking the most recent value or the average."
+    fix: "Report both values with sources, dates and method notes, and mark them as contested."
+  - mistake: "Leaving dates out of subagent output."
+    fix: "Require publication and collection dates so a trend isn't mistaken for a contradiction."
+  - mistake: "Forcing every type of content into the same bullet-list format."
+    fix: "Use tables for financial data, prose for news and structured lists for technical findings."
+
+exam_tips:
+  - "Distractors for conflicts: 'pick the most recent', 'average them', 'use the more authoritative source'. The right answer keeps both with attribution."
+  - "If the report lacks citations although search results had URLs, the fix is upstream: structured claim-source mappings preserved through synthesis."
+  - "A 'contradiction' between figures from different years points to missing publication or collection dates."
+  - "Look for the option that separates well-established from contested findings, rather than presenting everything with equal certainty."
+
+interview_questions:
+  - q: "Your research reports keep losing citations. Where would you look first?"
+    a: "At the hand-offs between agents. If any agent passes prose summaries, the claim-to-source link is gone. I'd make every subagent return structured records with claim, excerpt, source, location and dates, and require the synthesis agent to merge those records so each sentence still points to a source."
+  - q: "Two credible sources give different figures for the same measure. What should the report do?"
+    a: "Show both, each with its source, date and method, and label the finding as contested. First check the dates and definitions, because the difference may be a change over time or a different method rather than a real disagreement. Never silently pick one."
+
+lab:
+  title: "Keep provenance through synthesis with conflicting sources"
+  exercise: EX4
+  goal: "Make claim-source records survive synthesis, and see conflicts and dates handled correctly."
+  steps:
+    - "Prepare four short source documents on one topic: two that agree, and two credible ones that give different figures for the same measure from different years."
+    - "Run the analyse function with the record_findings tool and check that each finding has a source, dates and a conflict flag."
+    - "Run a synthesis prompt using SYNTHESIS_RULES with the records as input."
+    - "Check every sentence of the report for a citation, and check that both conflicting figures appear with their periods."
+    - "Remove the date fields from the schema, run again, and compare how the synthesis describes the two figures."
+  self_check:
+    - "Can every claim in the report be traced to a specific record and source?"
+    - "Are the conflicting figures shown side by side with attribution rather than one of them chosen?"
+    - "With dates removed, does the report wrongly call a trend a contradiction?"
+  expected_result: "With dates, the report shows an 'Established' section and a 'Contested' or trend table with both figures cited. Without dates, it is more likely to call the figures contradictory or to drop one."
+
+reteach:
+  analogy: |
+    Think of a court case. A judge wants each piece of evidence labelled with who gave it and
+    when. If two witnesses disagree, the record shows both statements, not just the one the clerk
+    preferred. A research report is the same: every claim keeps its label, and disagreements stay
+    on the record.
+  industry_example:
+    industry: enterprise_it
+    title: "Vendor evaluation for a ticketing platform"
+    text: |
+      An IT department compared three ticketing platforms with a multi-agent research system. One
+      analyst report gave a vendor 99.95% uptime and a customer case study said 99.5%. The first
+      draft quoted only 99.95% with no source. After adding claim-source records with dates, the
+      report showed both figures: the analyst figure covered 2025, and the case study described a
+      2022 outage year. The comparison table listed each figure with its source and period.
+  contrast:
+    tempting: "When sources disagree, use the most recent or most authoritative figure to keep the report clear."
+    correct: "Show each figure with its source, date and method, check whether the periods differ, and mark the finding as contested."
+    why: "Choosing silently hides real uncertainty; attribution and dates let readers judge for themselves."
+
+knowledge_check: ["Q-5.6-01", "Q-5.6-02", "Q-5.6-03"]

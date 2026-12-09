@@ -47,6 +47,27 @@ def progress_ring(value: float | None, center: str, caption: str, hover: str, ke
     st.plotly_chart(fig, width="stretch", theme=None, config={"displayModeBar": False}, key=key)
 
 
+_DOT_THEME = (
+    'bgcolor="transparent"; pad="0.2"; nodesep="0.35"; ranksep="0.45"; '
+    'node [shape=box, style="rounded,filled", fillcolor="#1B2350", color="#8B6CF6", '
+    'fontcolor="#E6E8F2", fontname="Helvetica", fontsize=11, margin="0.18,0.08"]; '
+    'edge [color="#A3A9C7", fontcolor="#A3A9C7", fontname="Helvetica", fontsize=10, arrowsize=0.7]; '
+)
+
+
+def themed_dot(source: str) -> str:
+    """Add the app's theme to a DOT graph. Content sets structure only; attributes it sets still win."""
+    brace = source.find("{")
+    if brace == -1:
+        return source
+    return source[: brace + 1] + " " + _DOT_THEME + source[brace + 1:]
+
+
+def diagram(source: str, caption: str) -> None:
+    st.graphviz_chart(themed_dot(source), width="stretch")
+    st.caption(caption)
+
+
 def mastery_heatmap(syllabus: Syllabus, mastery: dict[str, MasteryInfo]) -> None:
     """30-cell grid (one per official task statement), rows by domain, ordinal blue ramp + text labels."""
     rows = []

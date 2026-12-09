@@ -1,0 +1,220 @@
+id: L-1.4
+domain: D1
+task_statements: ["1.4"]
+order: 15
+title: "Enforced workflows: prerequisite gates, multi-concern requests and human handoffs"
+level: intermediate
+est_minutes: 30
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 1.4; scenario 1; Agent SDK hooks (code.claude.com/docs/en/agent-sdk/hooks)"
+last_reviewed: 2026-12-09
+prerequisites: ["L-1.1"]
+
+objectives:
+  - "Explain the difference between programmatic enforcement and prompt guidance for workflow order."
+  - "Explain why prompt-only rules are not enough when compliance must be guaranteed."
+  - "Implement a prerequisite gate that blocks a downstream tool until a required step has succeeded."
+  - "Split a multi-concern request into items, investigate each, and give one combined answer."
+  - "Write a structured handoff summary for a human agent who can't see the transcript."
+
+simple_explanation: |
+  Some steps **must** happen in a fixed order. A bank must verify who the customer is *before* it
+  moves money. You can ask for that order in two ways:
+
+  - **Prompt guidance:** "Always call get_customer before process_refund." Claude follows this
+    almost every time. *Almost* is the problem. Prompts give **probabilistic** compliance, so they
+    have a small but real failure rate.
+  - **Programmatic enforcement:** code that physically blocks `process_refund` until
+    `get_customer` has returned a **verified customer ID**. This is a **prerequisite gate**. It is
+    **deterministic**: it works every time, whatever the model decides.
+
+  Rule of thumb: if a mistake costs money, breaks a law or harms a customer, enforce it in code.
+  Use prompts for preferences and style.
+
+  Two more patterns belong to well-run multi-step workflows:
+
+  **Multi-concern requests.** "My card was charged twice, my address is wrong, and I want to close
+  my savings account." Treat this as three items. Investigate each one (in parallel where you can,
+  using the shared customer context you already loaded), then reply with **one** combined resolution.
+  Don't answer the first concern and forget the rest.
+
+  **Structured handoff.** When the agent escalates mid-process, the human picking it up usually
+  **can't see the conversation**. Send a compact, structured summary: customer ID, what was asked,
+  what was checked, root cause, amounts, what was already done, and the recommended next action.
+
+why_it_matters: |
+  Scenario 1 (the support agent) is built around these ideas. Exam questions describe an agent that
+  "usually" follows the rules and ask for the fix that makes it *always* follow them. Recognising
+  when a prompt tweak is not enough – and choosing a gate or hook instead – is one of the most
+  tested judgments in domain 1.
+
+how_claude_uses_it: |
+  Claude decides which tool to call next from context, so it can occasionally skip a step,
+  especially when a customer volunteers details that make the step look unnecessary. A gate doesn't
+  argue with that reasoning; it returns a clear refusal ("verify the customer first") as the tool
+  result. Claude reads that message and adapts, usually by calling the missing step.
+
+key_concepts:
+  - term: "Programmatic enforcement"
+    definition: "Code (hooks, gates) that blocks or allows actions regardless of what the model decides. Deterministic."
+  - term: "Prompt guidance"
+    definition: "Instructions in the prompt. Usually followed, but with a non-zero failure rate. Probabilistic."
+  - term: "Prerequisite gate"
+    definition: "A check that refuses a downstream tool call until a required earlier step has succeeded."
+  - term: "Multi-concern decomposition"
+    definition: "Splitting a request into separate items, investigating each, then giving one unified answer."
+  - term: "Structured handoff"
+    definition: "A compact summary (customer ID, root cause, amounts, actions taken, recommendation) for a human without the transcript."
+
+business_scenario:
+  industry: banking
+  title: "Refunds issued before identity checks"
+  text: |
+    A bank's support agent handled disputed card charges with get_customer, lookup_transaction,
+    issue_refund and escalate_to_human. The system prompt said, in bold, to verify identity first.
+    An audit found that about 1 in 60 refunds happened before verification, usually when the
+    caller quoted a transaction ID up front. Separately, staff complained that escalations arrived
+    as "customer needs help with refund" and they had to call the customer back. The bank added a
+    gate that blocks issue_refund until get_customer returns verified: true for the same customer.
+    It also made escalate_to_human require a structured summary: customer ID, disputed amount,
+    findings, root cause and recommended action. Unverified refunds dropped to zero and callbacks
+    fell sharply.
+
+diagram:
+  kind: graphviz
+  caption: "A prerequisite gate blocks the money-moving tool until verification has succeeded."
+  source: |
+    digraph G {
+      rankdir=LR;
+      call   [label="Claude requests\nissue_refund"];
+      gate   [label="Gate: verified\ncustomer ID?", shape=diamond];
+      run    [label="Run issue_refund"];
+      deny   [label="Deny with reason:\n'verify customer first'"];
+      verify [label="Claude calls\nget_customer"];
+      call -> gate;
+      gate -> run  [label="yes"];
+      gate -> deny [label="no"];
+      deny -> verify -> call;
+    }
+
+implementation: |
+  1. **List the hard rules** in the workflow (identity before money, approval before deletion).
+  2. **Track state in code**: record when the prerequisite tool succeeds (e.g. verified customer ID).
+  3. **Gate the downstream tool**: before it runs, check the state; if missing, deny with a clear
+     reason that tells Claude what to do next.
+  4. **Keep the prompt guidance too** – it reduces how often the gate has to fire – but never rely on it alone.
+  5. **For multi-concern messages**, ask Claude to list the concerns first, investigate each, then
+     write one reply covering all of them.
+  6. **Define a handoff schema** for escalate_to_human (customer ID, concern, findings, root cause,
+     amount, actions taken, recommended action) and make the fields required.
+
+code:
+  language: python
+  caption: "Agent SDK hooks that gate issue_refund until get_customer has verified the caller (illustrative)."
+  runnable: false
+  source: |
+    import os
+    from claude_agent_sdk import ClaudeAgentOptions, HookMatcher
+
+    # Per-session state kept in YOUR code, not in the prompt.
+    verified_customers: dict[str, str] = {}      # session_id -> verified customer_id
+
+    async def record_verification(input_data, tool_use_id, context):
+        """PostToolUse on get_customer: remember a verified customer ID."""
+        result = input_data.get("tool_response") or {}   # shape depends on your MCP server
+        if isinstance(result, dict) and result.get("verified") is True:
+            verified_customers[input_data["session_id"]] = result["customer_id"]
+        return {}
+
+    async def require_verified_customer(input_data, tool_use_id, context):
+        """PreToolUse on issue_refund: deny unless this session verified the same customer."""
+        wanted = input_data["tool_input"].get("customer_id")
+        if verified_customers.get(input_data["session_id"]) != wanted:
+            return {
+                "hookSpecificOutput": {
+                    "hookEventName": input_data["hook_event_name"],
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": (
+                        "Refund blocked: call get_customer and obtain a verified customer ID "
+                        "for this customer before issuing a refund."
+                    ),
+                }
+            }
+        return {}   # no decision: normal permission flow continues
+
+    HANDOFF_FIELDS = ["customer_id", "concern", "findings", "root_cause",
+                      "amount", "actions_taken", "recommended_action"]
+
+    options = ClaudeAgentOptions(
+        model=os.environ["MODEL_ID"],
+        hooks={
+            "PostToolUse": [HookMatcher(matcher="mcp__bank__get_customer", hooks=[record_verification])],
+            "PreToolUse": [HookMatcher(matcher="mcp__bank__issue_refund", hooks=[require_verified_customer])],
+        },
+        system_prompt=(
+            "Verify the customer with get_customer before any money movement. "
+            "If a message has several concerns, list them, investigate each, then reply once covering all. "
+            "When escalating, fill every handoff field: " + ", ".join(HANDOFF_FIELDS) + "."
+        ),
+    )
+
+common_mistakes:
+  - mistake: "Making the identity rule stronger in the prompt ('NEVER refund before verifying!')."
+    fix: "Prompts stay probabilistic. Enforce the order with a gate or hook that blocks the refund tool."
+  - mistake: "Gating on 'get_customer was called' instead of 'get_customer returned a verified ID'."
+    fix: "Check the result, and that it matches the customer in the refund call."
+  - mistake: "Answering only the first concern in a multi-part message."
+    fix: "List the concerns explicitly, investigate each, and send one combined resolution."
+  - mistake: "Escalating with a one-line note, or dumping the raw transcript on the human."
+    fix: "Send a structured summary with the facts a human needs to act without re-asking the customer."
+
+exam_tips:
+  - "When the stem says a rule is followed 'most of the time' and errors have financial or legal impact, pick programmatic enforcement over prompt wording or few-shot examples."
+  - "Distractors to spot: 'add the rule in capitals', 'add few-shot examples of the right order', 'lower the temperature'. All are probabilistic."
+  - "For escalation questions, look for the option that gives the human structured facts (ID, root cause, amount, recommendation), because they don't have the transcript."
+
+interview_questions:
+  - q: "When would you enforce workflow order in code instead of in the prompt?"
+    a: "Whenever a skipped step has serious consequences: money movement, legal compliance, irreversible actions. Prompts are followed most of the time but not always. A prerequisite gate or hook makes the rule deterministic, and the prompt then just reduces how often the gate fires."
+  - q: "What should an escalation to a human agent contain?"
+    a: "A structured summary they can act on without the transcript: customer ID, the concern, what was checked and found, the root cause, any amounts, actions already taken, and a recommended next step. That avoids calling the customer back to repeat everything."
+  - q: "A customer raises three issues in one message. How should the agent handle it?"
+    a: "Split it into three items, investigate each using the customer context already loaded (in parallel where possible), then reply once with a resolution for every item, so nothing gets dropped."
+
+lab:
+  title: "Add a prerequisite gate and a structured handoff to your support agent"
+  exercise: EX1
+  goal: "Guarantee that the refund tool never runs before verification, and make escalations self-contained."
+  steps:
+    - "Start from your L-1.1 loop (or an Agent SDK agent) with get_customer, lookup_order, process_refund and escalate_to_human."
+    - "Store the verified customer ID in code when get_customer returns verified: true."
+    - "Before process_refund runs, check that the stored ID matches the refund's customer_id; if not, return a denial message telling Claude to verify first."
+    - "Test with a message that quotes an order number but no identity details, e.g. 'Refund order 5521 please'. Confirm the gate fires and Claude then calls get_customer."
+    - "Give escalate_to_human a required schema: customer_id, concern, findings, root_cause, amount, actions_taken, recommended_action."
+    - "Test a multi-concern message (duplicate charge + address change + human request) and check that every concern is handled or handed off."
+  self_check:
+    - "Can process_refund ever run without a matching verified ID, whatever the prompt says?"
+    - "Does the denial message tell Claude what to do next?"
+    - "Could a human act on your handoff summary without reading the conversation?"
+  expected_result: "Refund attempts before verification are always blocked and followed by a get_customer call. Escalations arrive with every handoff field filled."
+
+reteach:
+  analogy: |
+    A bank vault has a sign saying "two keys required". Most staff follow it. The vault is safe
+    because the lock physically needs two keys, not because of the sign. The prompt is the sign;
+    the prerequisite gate is the lock.
+  industry_example:
+    industry: insurance
+    title: "Claim payout before coverage check"
+    text: |
+      An insurer's claims agent occasionally called pay_claim before check_coverage when a
+      claimant sounded urgent. The prompt already said "always check coverage first". The team
+      added a gate: pay_claim is refused unless check_coverage returned covered: true for that
+      policy and loss date. Uncovered payouts stopped, and escalations now carry policy number,
+      loss date, coverage finding and recommended action.
+  contrast:
+    tempting: "Rewrite the system prompt so the ordering rule is impossible to miss."
+    correct: "Block the downstream tool in code until the prerequisite step returns a valid result."
+    why: "Prompts give probabilistic compliance; only code gives a guarantee."
+
+knowledge_check: ["Q-1.4-01", "Q-1.4-02", "Q-1.4-03"]

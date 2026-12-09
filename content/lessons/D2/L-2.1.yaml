@@ -1,0 +1,250 @@
+id: L-2.1
+domain: D2
+task_statements: ["2.1"]
+order: 7
+title: "Tool interfaces: descriptions and boundaries that route correctly"
+level: beginner
+est_minutes: 25
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 2.1; Anthropic tool use docs (define tools: https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools); MCP spec, tools (https://modelcontextprotocol.io/specification/2025-06-18/server/tools)"
+last_reviewed: 2026-12-09
+prerequisites: []
+
+objectives:
+  - "Explain why the tool description is the main signal Claude uses to pick a tool."
+  - "Write a tool description that covers purpose, input format, example queries, edge cases and when to use a similar tool instead."
+  - "Fix overlapping tools by renaming them, rewriting their descriptions, or splitting a generic tool into purpose-specific ones."
+  - "Spot system prompt wording that pulls Claude towards the wrong tool."
+
+simple_explanation: |
+  When Claude has several tools, it has to decide which one to call. It can't see your code. It sees
+  only each tool's **name**, its **description** and its **input schema** (the JSON Schema of its
+  parameters). The description does most of the work. It is the tool's job advert.
+
+  A one-line description such as "Retrieves customer information" leaves Claude guessing. If another
+  tool says "Retrieves order details" and both accept an ID, Claude will sometimes pick the wrong one.
+  This is called **misrouting**.
+
+  A good description answers five questions:
+
+  - **What does it do?** One clear sentence about its purpose.
+  - **What input does it expect?** Formats, e.g. "policy number like POL-123456".
+  - **What does it return?** The main fields, so Claude knows if the result will help.
+  - **Example queries.** "Use for: 'what does my policy cover for flood?'"
+  - **Boundaries.** "Do NOT use for claim status – use get_claim_status instead."
+
+  When two tools still overlap, change the design. **Rename** them so the names say what is different,
+  or **split** a generic tool (e.g. `analyze_document`) into narrow tools with clear input and output
+  contracts. Finally, check the **system prompt**. A line like "always check the customer's account
+  first" can pull Claude to `get_customer` even when your tool descriptions are perfect.
+
+why_it_matters: |
+  Every wrong tool call costs a round trip, adds noise to the context, and can lead to a wrong answer
+  or a wrong action (for example, looking up the wrong record before a refund). Description quality is
+  also the cheapest fix you have. The exam often asks for the best *first step*; improving
+  descriptions usually beats routing layers, classifiers or merging tools.
+
+how_claude_uses_it: |
+  The tool definitions you send (name, description, input schema) are placed into the model's context
+  on every request. Claude reads them like documentation and matches the user's request against them.
+  It has nothing else to go on. Clear boundaries ("use X, not Y, when…") give it an explicit decision
+  rule. Instructions in the system prompt are read too, so keyword-heavy instructions there can override
+  what the descriptions say.
+
+key_concepts:
+  - term: "Tool description"
+    definition: "The text that tells Claude what a tool does, what it takes, what it returns and when to use it. The main signal for tool selection."
+  - term: "Misrouting"
+    definition: "Claude calls the wrong tool because two tools look alike from their names and descriptions."
+  - term: "Boundary statement"
+    definition: "A line in a description saying when NOT to use the tool and which tool to use instead."
+  - term: "Purpose-specific tool"
+    definition: "A narrow tool with one job and a defined input/output contract, created by splitting a generic tool."
+  - term: "Keyword-sensitive instruction"
+    definition: "System prompt wording that links a word (e.g. 'account') to a tool and so overrides good descriptions."
+
+business_scenario:
+  industry: insurance
+  title: "Claims assistant that kept opening the policy instead of the claim"
+  text: |
+    A home insurer built a Claude agent for policyholders. It had two tools: `get_policy` ("Gets policy
+    information") and `get_claim` ("Gets claim information"). Both accepted a reference number. When
+    customers asked "where is my claim CLM-88231?", the agent called `get_policy` about a third of the
+    time, then apologised and tried again. The team rewrote both descriptions. Each one now gives the
+    reference format (POL-###### vs CLM-#####), the fields it returns, two example questions, and a
+    "do not use for…" line pointing to the other tool. They also removed a system prompt line that said
+    "always check the customer's policy before answering". Misrouted calls dropped to almost zero
+    without adding any routing code.
+
+diagram:
+  kind: graphviz
+  caption: "Claude chooses a tool from names, descriptions and the system prompt – not from your code."
+  source: |
+    digraph G {
+      rankdir=LR;
+      req   [label="User request\n'Where is claim CLM-88231?'"];
+      sys   [label="System prompt\n(check for keyword traps)"];
+      desc  [label="Tool names +\ndescriptions + schemas"];
+      claude [label="Claude picks\na tool"];
+      good  [label="get_claim\n(clear boundary)"];
+      bad   [label="get_policy\n(vague, overlapping)"];
+      req -> claude;
+      sys -> claude;
+      desc -> claude;
+      claude -> good [label="rich descriptions"];
+      claude -> bad  [label="minimal descriptions", style=dashed];
+    }
+
+implementation: |
+  1. **List your tools side by side.** For each pair, ask: could a request reasonably match both?
+  2. **Rewrite each description** with purpose, input format, returned fields, 1–2 example queries,
+     edge cases (e.g. "returns an empty list if no claims exist") and a "do not use for…" line.
+  3. **Rename tools whose names overlap** so the name itself states the difference
+     (e.g. `analyze_content` → `extract_web_results`).
+  4. **Split generic tools** that do several jobs into narrow tools, each with its own input/output contract.
+  5. **Review the system prompt** for instructions tied to keywords that could bias tool choice.
+  6. **Test with ambiguous requests** and log which tool was chosen. Repeat until routing is stable.
+
+code:
+  language: python
+  caption: "Two similar tools with descriptions that state format, output, examples and boundaries (illustrative)."
+  runnable: false
+  source: |
+    import os
+    import anthropic
+
+    TOOLS = [
+        {
+            "name": "get_policy",
+            "description": (
+                "Look up an insurance POLICY: what it covers, limits, excess and renewal date. "
+                "Input: policy_number in the format POL-123456 (POL- plus 6 digits). "
+                "Returns: holder name, cover type, limits, excess, start and renewal dates. "
+                "Use for questions like 'Am I covered for storm damage?' or 'When does my policy renew?'. "
+                "Do NOT use for the status or payment of a claim - use get_claim for that. "
+                "If the customer gives a CLM- number, this is the wrong tool."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "policy_number": {"type": "string", "pattern": "^POL-[0-9]{6}$"}
+                },
+                "required": ["policy_number"],
+            },
+        },
+        {
+            "name": "get_claim",
+            "description": (
+                "Look up a CLAIM that has already been filed: status, assessor notes, amount approved and payments. "
+                "Input: claim_number in the format CLM-12345 (CLM- plus 5 digits). "
+                "Returns: status (open, assessing, approved, rejected, paid), approved amount, last update date. "
+                "Use for questions like 'Where is my claim?' or 'Has my claim been paid?'. "
+                "Do NOT use to check what a policy covers - use get_policy for that. "
+                "Returns found=false (not an error) if no claim has that number."
+            ),
+            "input_schema": {
+                "type": "object",
+                "properties": {
+                    "claim_number": {"type": "string", "pattern": "^CLM-[0-9]{5}$"}
+                },
+                "required": ["claim_number"],
+            },
+        },
+    ]
+
+    client = anthropic.Anthropic()
+    response = client.messages.create(
+        model=os.environ["MODEL_ID"],          # model ids live in config, never in content
+        max_tokens=1000,
+        tools=TOOLS,
+        messages=[{"role": "user", "content": "Where is my claim CLM-88231?"}],
+    )
+    for block in response.content:
+        if block.type == "tool_use":
+            print("Claude chose:", block.name, block.input)
+
+common_mistakes:
+  - mistake: "Writing one-line descriptions such as 'Gets claim information'."
+    fix: "Add input format, returned fields, example queries, edge cases and a 'do not use for…' line."
+  - mistake: "Adding a routing layer or keyword classifier as the first fix for misrouting."
+    fix: "Fix the descriptions first. They are the root cause, and the fix is cheap and keeps Claude's language understanding."
+  - mistake: "Keeping a generic tool like analyze_document that summarises, extracts and verifies."
+    fix: "Split it into purpose-specific tools (e.g. extract_data_points, summarize_content, verify_claim_against_source)."
+  - mistake: "Only looking at tool definitions when routing goes wrong."
+    fix: "Also read the system prompt for keyword-tied instructions that steer Claude to one tool."
+
+exam_tips:
+  - "'Both tools have minimal descriptions' in the stem points to expanding descriptions as the best first step. Routing classifiers and merged tools are usually over-engineered distractors."
+  - "If descriptions are already good but misrouting continues, look for a keyword-sensitive instruction in the system prompt."
+  - "Near-identical names or descriptions (analyze_content vs analyze_document) → rename and re-describe to remove the overlap, or split the generic tool."
+  - "Few-shot examples of tool choice can help, but they don't fix the root cause when the descriptions themselves are vague."
+
+interview_questions:
+  - q: "Our agent keeps calling the wrong one of two similar tools. What do you check first?"
+    a: "The tool descriptions. Claude chooses from names, descriptions and schemas only. I'd add input formats, returned fields, example queries, edge cases and an explicit 'use the other tool when…' boundary to both. Then I'd check the system prompt for keyword instructions that bias the choice, and test with ambiguous requests."
+  - q: "When would you split a tool rather than improve its description?"
+    a: "When one tool does several different jobs, such as summarising, extracting and verifying. A single description can't give a clean boundary for all of them. Splitting into purpose-specific tools gives each one a clear input/output contract and makes selection easy."
+
+lab:
+  title: "Make two look-alike tools route reliably"
+  exercise: EX1
+  goal: "Define 3–4 tools, including two with similar functions, and show that rich descriptions fix misrouting on ambiguous requests."
+  steps:
+    - "Define get_customer and lookup_order (or get_policy and get_claim) with one-line descriptions, plus one unrelated tool."
+    - "Write 10 test requests, including 4 ambiguous ones (e.g. a message that mentions both a name and an order number)."
+    - "Run each request once and record which tool Claude called first."
+    - "Rewrite both similar descriptions: purpose, input format, returned fields, two example queries, edge cases and a 'do not use for…' boundary."
+    - "Add a system prompt line 'Always look up the customer first' and re-run. Note the change, then remove the line."
+    - "Re-run all 10 requests and compare the routing accuracy before and after."
+  starter_code:
+    language: python
+    caption: "Loop that records the first tool chosen for each test request."
+    runnable: false
+    source: |
+      import os
+      import anthropic
+
+      client = anthropic.Anthropic()
+      TOOLS = []          # paste your tool definitions here
+      REQUESTS = [
+          "Check order #12345 for me",
+          "I'm Dana Lee, my parcel never arrived",
+          # ... add 8 more, including ambiguous ones
+      ]
+
+      for text in REQUESTS:
+          resp = client.messages.create(
+              model=os.environ["MODEL_ID"],
+              max_tokens=500,
+              tools=TOOLS,
+              messages=[{"role": "user", "content": text}],
+          )
+          first = next((b.name for b in resp.content if b.type == "tool_use"), "no tool")
+          print(f"{first:15} <- {text}")
+  self_check:
+    - "Does each similar tool's description say when to use the other tool instead?"
+    - "Did routing accuracy on the ambiguous requests improve after the rewrite?"
+    - "Did you see the system prompt line pull Claude towards one tool?"
+  expected_result: "With minimal descriptions the ambiguous requests are often misrouted. After the rewrite they route correctly almost every time, and you have seen a keyword instruction in the system prompt undo good descriptions."
+
+reteach:
+  analogy: |
+    Think of a bank branch with two desks labelled only "Services" and "Help". Customers queue at the
+    wrong one all day. Relabel them "Open or close an account – bring ID" and "Card lost or stolen –
+    not for new accounts", and people pick the right desk without asking. Tool descriptions are the
+    signs over the desks.
+  industry_example:
+    industry: banking
+    title: "Card tools that sounded the same"
+    text: |
+      A bank's support agent had `card_status` ("Card info") and `card_controls` ("Manage card"). Asked
+      "is my card blocked?", it often called `card_controls` and nearly froze a working card. The team
+      renamed the tools to `get_card_status` and `freeze_or_unfreeze_card`. They wrote descriptions with
+      inputs, outputs, examples and the line "never call to answer a question – read-only checks use
+      get_card_status". Wrong calls stopped.
+  contrast:
+    tempting: "Add a keyword router in front of Claude that picks the tool from words in the message."
+    correct: "Rewrite the tool descriptions (and rename or split overlapping tools) so Claude can tell them apart."
+    why: "Misrouting comes from vague descriptions. A router hides the cause and throws away Claude's understanding of the request."
+
+knowledge_check: ["Q-2.1-01", "Q-2.1-02", "Q-2.1-03"]

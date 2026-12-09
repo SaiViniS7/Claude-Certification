@@ -1,0 +1,237 @@
+id: L-1.5
+domain: D1
+task_statements: ["1.5"]
+order: 16
+title: "Agent SDK hooks: intercept tool calls and normalise tool results"
+level: intermediate
+est_minutes: 30
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 1.5; Agent SDK hooks (code.claude.com/docs/en/agent-sdk/hooks); Claude Code hooks reference (code.claude.com/docs/en/hooks)"
+last_reviewed: 2026-12-09
+prerequisites: ["L-1.4"]
+
+objectives:
+  - "Explain what PreToolUse and PostToolUse hooks intercept and when each runs."
+  - "Use a pre-call hook to block a policy-violating tool call and redirect to escalation."
+  - "Use a PostToolUse hook to normalise mixed data formats before Claude sees them."
+  - "Choose hooks over prompt instructions when a business rule needs guaranteed compliance."
+
+simple_explanation: |
+  A **hook** is a function in your code that the Agent SDK runs at a fixed point in the agent loop.
+  Two hook points matter most for the exam:
+
+  - **Before a tool runs** (`PreToolUse`, a "tool call interception" hook). You see the tool name and
+    its arguments. You can **allow**, **deny** (with a reason Claude will read), or change the input.
+    Use it to enforce rules: "refunds above the limit are not allowed – escalate instead".
+  - **After a tool runs** (`PostToolUse`). You see the tool's result **before Claude does**. You can
+    add context or replace the result. Use it to clean up data: convert every timestamp to ISO 8601,
+    map numeric status codes to words, drop noisy fields.
+
+  Why bother when you could just tell Claude in the prompt?
+
+  - Hooks are **deterministic**. Your code runs on every matching call. A limit check in a hook
+    can't be talked around, forgotten or misread.
+  - Prompts are **probabilistic**. "Never refund more than the limit" works most of the time.
+
+  **Normalisation example.** Your billing MCP tool returns `1767225600` (Unix epoch seconds), your
+  shipping tool returns `"2026-01-01T00:00:00Z"`, and your CRM returns status `3`. Claude can
+  misread or mis-compare these. A PostToolUse hook converts them all to one format (ISO 8601 dates,
+  status `"closed"`), so Claude reasons over consistent data.
+
+  Important timing point: a PostToolUse hook runs **after** the tool has already executed. It can't
+  stop an action that already happened. Blocking belongs in the pre-call hook.
+
+why_it_matters: |
+  Business rules with money or compliance attached need guarantees, and data from several systems
+  rarely agrees on formats. The exam tests whether you reach for a hook (deterministic) instead of
+  prompt wording (probabilistic), and whether you put the check at the right point: before the call
+  to block, after the call to transform.
+
+how_claude_uses_it: |
+  Claude never sees the hook code. It sees the effects: a denied call comes back with your reason
+  ("Refund over limit – use escalate_to_human with the case summary"), and a normalised result
+  arrives already in a consistent format. Claude then reasons as usual: it follows the redirect,
+  and it compares dates and statuses correctly because they are now comparable.
+
+key_concepts:
+  - term: "Hook"
+    definition: "Your callback function that the SDK runs at a fixed point in the agent loop, matched by event and tool name."
+  - term: "PreToolUse (tool call interception)"
+    definition: "Runs before a tool executes. Can allow, deny with a reason, or modify the input."
+  - term: "PostToolUse"
+    definition: "Runs after a tool returns, before Claude processes the result. Can add context or replace the output."
+  - term: "Deterministic vs probabilistic"
+    definition: "Hooks run every time in code (guaranteed); prompt rules are followed most of the time (not guaranteed)."
+  - term: "Data normalisation"
+    definition: "Converting mixed formats (Unix epoch, ISO 8601, numeric codes) into one consistent format."
+
+business_scenario:
+  industry: insurance
+  title: "Claims agent with a payout limit and three date formats"
+  text: |
+    An insurer's claims agent used three MCP tools: policy admin (Unix epoch dates), claims
+    (ISO 8601) and payments (numeric status codes like 2 and 7). Claude sometimes judged a claim
+    as filed after the policy lapsed because it compared an epoch number with an ISO string. It
+    also approved two payouts above the 5,000 automatic limit, despite a clear prompt rule. The
+    team added a PostToolUse hook that converts all dates to ISO 8601 and maps status codes to
+    names, and a PreToolUse hook that denies approve_payout above the limit with the message
+    "Over automatic limit – call escalate_to_adjuster with the claim summary". Date errors and
+    over-limit payouts both stopped.
+
+diagram:
+  kind: graphviz
+  caption: "Hooks sit on both sides of the tool: block before it runs, normalise after it returns."
+  source: |
+    digraph G {
+      rankdir=LR;
+      req   [label="Claude requests\napprove_payout"];
+      pre   [label="PreToolUse hook:\namount > limit?", shape=diamond];
+      tool  [label="MCP tool runs"];
+      post  [label="PostToolUse hook:\nepoch → ISO 8601\nstatus 7 → 'paid'"];
+      model [label="Claude sees\nclean result"];
+      deny  [label="Denied with reason:\n'escalate to adjuster'"];
+      req -> pre;
+      pre -> tool [label="no"];
+      pre -> deny [label="yes"];
+      tool -> post -> model;
+      deny -> model;
+    }
+
+implementation: |
+  1. **Find the hard rules** (limits, forbidden actions) and **the messy formats** (dates, codes, units).
+  2. **Write a pre-call hook** matched to the risky tool. Check the arguments; on violation, deny with
+     a reason that names the alternative workflow (e.g. escalate_to_human).
+  3. **Write a PostToolUse hook** matched to the tools with inconsistent output. Convert to one
+     format and return the replacement output.
+  4. **Register both** in the agent options with matchers for the exact tool names.
+  5. **Keep a short prompt note** describing the policy so Claude explains it well to the customer –
+     but the hook is the enforcement.
+  6. **Test edge cases**: exactly at the limit, just above, missing amount, an unexpected date format.
+
+code:
+  language: python
+  caption: "A pre-call limit check that redirects to escalation, and a PostToolUse normaliser (illustrative)."
+  runnable: false
+  source: |
+    import os
+    from datetime import datetime, timezone
+    from claude_agent_sdk import ClaudeAgentOptions, HookMatcher
+
+    AUTO_LIMIT = 5000                      # business rule lives in code, not only in the prompt
+    STATUS_NAMES = {1: "open", 2: "pending", 7: "paid", 9: "rejected"}
+
+    async def enforce_payout_limit(input_data, tool_use_id, context):
+        """PreToolUse: block payouts above the automatic limit and redirect."""
+        amount = float(input_data["tool_input"].get("amount", 0))
+        if amount > AUTO_LIMIT:
+            return {
+                "hookSpecificOutput": {
+                    "hookEventName": input_data["hook_event_name"],
+                    "permissionDecision": "deny",
+                    "permissionDecisionReason": (
+                        f"Payout {amount:.2f} exceeds the automatic limit of {AUTO_LIMIT}. "
+                        "Do not retry. Call escalate_to_adjuster with claim ID, amount and findings."
+                    ),
+                }
+            }
+        return {}
+
+    def to_iso(value):
+        if isinstance(value, (int, float)):                       # Unix epoch seconds
+            return datetime.fromtimestamp(value, tz=timezone.utc).isoformat()
+        return value                                               # assume already ISO 8601
+
+    async def normalise_result(input_data, tool_use_id, context):
+        """PostToolUse: give Claude one date format and named statuses."""
+        result = input_data.get("tool_response")
+        if not isinstance(result, dict):                           # shape depends on the tool
+            return {}
+        clean = dict(result)
+        for key in ("created_at", "loss_date", "paid_at", "policy_end"):
+            if key in clean:
+                clean[key] = to_iso(clean[key])
+        if isinstance(clean.get("status"), int):
+            clean["status"] = STATUS_NAMES.get(clean["status"], f"unknown({clean['status']})")
+        return {
+            "hookSpecificOutput": {
+                "hookEventName": input_data["hook_event_name"],
+                "updatedToolOutput": clean,      # replaces what Claude sees
+            }
+        }
+
+    options = ClaudeAgentOptions(
+        model=os.environ["MODEL_ID"],
+        hooks={
+            "PreToolUse": [HookMatcher(matcher="mcp__claims__approve_payout", hooks=[enforce_payout_limit])],
+            "PostToolUse": [HookMatcher(matcher="^mcp__(policy|claims|payments)__", hooks=[normalise_result])],
+        },
+    )
+
+common_mistakes:
+  - mistake: "Putting the payout limit only in the system prompt."
+    fix: "Enforce it in a pre-call hook. Keep the prompt note only so Claude explains the policy well."
+  - mistake: "Using a PostToolUse hook to 'undo' a forbidden action."
+    fix: "PostToolUse runs after the tool has executed. Block in the pre-call hook instead."
+  - mistake: "Denying a call with no reason, or a vague one."
+    fix: "Say why it was blocked and which workflow to use instead, so Claude can redirect."
+  - mistake: "Asking Claude in the prompt to convert all the date formats itself."
+    fix: "Normalise in a PostToolUse hook so every result arrives in one format, every time."
+
+exam_tips:
+  - "'Business rules require guaranteed compliance' → hooks, not prompts. Distractors: stronger wording, few-shot examples, asking the model to double-check."
+  - "Check the timing in the options: blocking belongs before the tool runs. A 'post-call hook that reverses the refund' is a trap."
+  - "Inconsistent formats across MCP tools (epoch vs ISO 8601 vs numeric codes) → a PostToolUse normalisation hook."
+
+current_docs_note: |
+  Current Agent SDK docs name the pre-call hook event PreToolUse. A PreToolUse callback denies a
+  call by returning hookSpecificOutput with permissionDecision "deny" and a permissionDecisionReason
+  that Claude reads. A PostToolUse callback can add additionalContext, or replace the result with
+  updatedToolOutput (built-in and MCP tools). The older updatedMCPToolOutput field replaces MCP
+  output only. The exact shape of tool_response depends on the tool, so check it before
+  transforming. The exam describes these simply as "PostToolUse" and "tool call interception" hooks.
+
+interview_questions:
+  - q: "Why use a hook instead of a prompt rule for a refund limit?"
+    a: "A hook runs in code on every matching tool call, so the limit is guaranteed. A prompt rule is followed most of the time but has a non-zero failure rate. When money or compliance is involved, you need the guarantee, and the hook's denial message can redirect Claude to escalation."
+  - q: "Three MCP tools return dates in different formats. Where do you fix it?"
+    a: "In a PostToolUse hook that converts every date to one format, such as ISO 8601, and maps codes to names before Claude sees the result. That's consistent every time and keeps the prompt focused on the task."
+  - q: "Could you enforce the limit in a PostToolUse hook?"
+    a: "No. PostToolUse runs after the tool has executed, so the payout has already happened. Enforcement must happen before the call, in the pre-call interception hook."
+
+lab:
+  title: "Policy hook and normalisation hook for a multi-tool agent"
+  exercise: EX1
+  goal: "Block over-limit operations with a redirect to escalation, and normalise mixed data formats before the model sees them."
+  steps:
+    - "Give your agent three stub MCP tools that return dates as Unix epoch, ISO 8601 and a numeric status code respectively."
+    - "Write a PostToolUse hook that converts all dates to ISO 8601 and maps status codes to names; register it for those tools."
+    - "Ask a question that requires comparing dates across tools (e.g. 'Was the claim filed before the policy ended?') with and without the hook."
+    - "Write a pre-call hook on the payout/refund tool that denies amounts above a threshold, with a reason naming the escalation tool."
+    - "Test amounts just below, exactly at and just above the threshold; confirm Claude calls the escalation tool after a denial."
+    - "Remove the hook and rely on a prompt rule only; run 20 varied requests and count any violations."
+  self_check:
+    - "Is the threshold enforced in code on every call, whatever the prompt says?"
+    - "Does the denial reason tell Claude which alternative workflow to use?"
+    - "Does Claude only ever see one date format?"
+  expected_result: "With hooks, no over-limit operation executes and Claude escalates instead; date comparisons are correct. Without them, some date comparisons go wrong and the prompt-only rule may be broken."
+
+reteach:
+  analogy: |
+    Think of airport security. The scanner before the gate (pre-call hook) stops forbidden items
+    from boarding – checking bags after landing is too late. The baggage handlers on arrival
+    (post-call hook) relabel every bag in the same format so the carousel staff can sort them.
+  industry_example:
+    industry: banking
+    title: "Wire transfer limits"
+    text: |
+      A bank's operations agent could initiate wire transfers. A pre-call hook denies any wire
+      above the daily limit with "Route to treasury approval via request_approval". A PostToolUse
+      hook converts the core-banking system's epoch timestamps and numeric status codes into ISO
+      dates and readable statuses. Over-limit wires never execute, and cut-off-time questions are
+      answered correctly.
+  contrast:
+    tempting: "State the limit clearly in the prompt and ask Claude to double-check amounts."
+    correct: "Enforce the limit in a pre-call hook that denies and redirects; normalise data in a PostToolUse hook."
+    why: "Hooks are deterministic code; prompt rules and self-checks are probabilistic."
+
+knowledge_check: ["Q-1.5-01", "Q-1.5-02", "Q-1.5-03"]

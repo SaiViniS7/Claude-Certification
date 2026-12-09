@@ -1,0 +1,223 @@
+id: L-1.7
+domain: D1
+task_statements: ["1.7"]
+order: 18
+title: "Sessions: resume, fork, or start fresh with a summary"
+level: intermediate
+est_minutes: 25
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 1.7; Agent SDK sessions (code.claude.com/docs/en/agent-sdk/sessions); Claude Code CLI reference (code.claude.com/docs/en/cli-reference)"
+last_reviewed: 2026-12-09
+prerequisites: ["L-1.1"]
+
+objectives:
+  - "Resume a specific named session with --resume <session-name>."
+  - "Use fork_session to explore two approaches from one shared analysis baseline."
+  - "Tell a resumed session exactly which files changed so it re-analyses only those."
+  - "Decide when to resume and when to start a fresh session with a structured summary."
+
+simple_explanation: |
+  A **session** is the saved conversation of an agent run: your prompts, Claude's replies, every
+  tool call and every tool result. You can come back to it later in three ways.
+
+  **Resume.** Continue a specific earlier session with its full context. In Claude Code you can name
+  a session and come back to it with **`claude --resume <session-name>`** (or by ID). Great for a
+  multi-day investigation: "pick up the payments-refactor analysis where we left off".
+
+  **Fork.** Create a **new, independent branch** that starts with a copy of the session's history.
+  The original stays unchanged. Use **`fork_session`** when you want to compare two approaches – two
+  testing strategies, two refactoring designs – from the same shared analysis, without one branch
+  polluting the other.
+
+  **Start fresh with a summary.** Open a new session and paste in a **structured summary** of what
+  matters: key findings, decisions, open questions, file list.
+
+  How to choose? The deciding question is: **are the old tool results still true?**
+  - If most of the earlier context is still valid, **resume**. If a few files changed since then,
+    **tell the session exactly which files changed** so it re-reads just those. Don't make it
+    re-explore everything.
+  - If much of the code has changed, the old tool results are **stale**. Claude will trust what it
+    read earlier and may reason from outdated code. **Start fresh** with a summary instead.
+
+  Note: sessions save the **conversation**, not the files. A fork doesn't copy or protect your code;
+  changes on disk are shared.
+
+why_it_matters: |
+  Long investigations span days, and code changes underneath them. Resuming blindly leads to
+  answers based on code that no longer exists. Re-exploring everything wastes time and money. The
+  exam tests the judgment: resume with targeted updates, fork for parallel alternatives, or restart
+  with a clean summary when context is stale.
+
+how_claude_uses_it: |
+  On resume, Claude sees the whole earlier conversation as if it never stopped, including old file
+  contents in earlier tool results. It has no way to know a file changed unless you tell it or it
+  re-reads the file. That's why naming the changed files matters. In a fork, Claude sees the shared
+  history up to the fork point, then each branch grows separately.
+
+key_concepts:
+  - term: "Session resumption"
+    definition: "Continuing a specific earlier conversation with full context, e.g. claude --resume <session-name>."
+  - term: "fork_session"
+    definition: "Creating a new session that starts from a copy of an existing one, so two approaches can diverge independently."
+  - term: "Stale tool results"
+    definition: "Earlier tool outputs (file contents, query results) that no longer match reality."
+  - term: "Targeted re-analysis"
+    definition: "Telling a resumed session which files changed so it re-reads only those."
+  - term: "Structured summary"
+    definition: "A compact record of findings, decisions and open questions used to seed a fresh session."
+
+business_scenario:
+  industry: insurance
+  title: "A week-long investigation of the claims platform"
+  text: |
+    An insurer's engineer used Claude Code to investigate slow claim settlement. On Monday she
+    named the session "settlement-latency" and mapped the pipeline. On Wednesday she resumed it by
+    name and told Claude that two files had been changed by a teammate. Claude re-read those two
+    and updated its analysis. On Thursday she wanted to compare "add a cache" with "batch the
+    database writes", so she forked the session twice from the same baseline. Each branch explored
+    one design without mixing in the other's ideas. The following week, after a large refactor
+    merged, she started a fresh session with a one-page summary of findings and open questions
+    instead of resuming a session full of outdated file contents.
+
+diagram:
+  kind: graphviz
+  caption: "Choosing between resume, fork and a fresh session with a summary."
+  source: |
+    digraph G {
+      rankdir=TB;
+      start  [label="Return to earlier work"];
+      stale  [label="Are earlier tool\nresults still valid?", shape=diamond];
+      resume [label="--resume <session-name>\n+ list changed files"];
+      fresh  [label="New session +\nstructured summary"];
+      alt    [label="Need to compare\ntwo approaches?", shape=diamond];
+      fork   [label="fork_session:\nbranch A / branch B"];
+      start -> stale;
+      stale -> resume [label="mostly yes"];
+      stale -> fresh  [label="no, stale"];
+      resume -> alt;
+      alt -> fork [label="yes"];
+    }
+
+implementation: |
+  1. **Name long investigations** (e.g. `claude -n "settlement-latency"`) so you can resume them by name.
+  2. **Before resuming, check what changed** (git log / diff since the last session).
+  3. **If a few files changed**, resume and say exactly which ones: "auth/session.py and
+     auth/tokens.py changed; re-read them and update your findings".
+  4. **If much changed**, start a new session and paste a structured summary: findings, decisions,
+     open questions, relevant files.
+  5. **To compare approaches**, fork from the shared baseline once per approach and keep the
+     original untouched.
+  6. **Remember forks branch the conversation, not the files**: use separate branches or worktrees
+     if both approaches edit code.
+
+code:
+  language: python
+  caption: "Resume a session with targeted updates, and fork it to compare two approaches (Agent SDK, illustrative)."
+  runnable: false
+  source: |
+    import asyncio
+    import os
+    from claude_agent_sdk import query, ClaudeAgentOptions, ResultMessage
+
+    # CLI equivalents (Claude Code):
+    #   claude -n "settlement-latency"                    # start a named session
+    #   claude --resume settlement-latency "..."          # resume it by name
+    #   claude --resume settlement-latency --fork-session # branch it into a new session
+
+    async def run(prompt: str, **opts) -> str | None:
+        """Run one query and return the session ID from the result message."""
+        session_id = None
+        async for message in query(
+            prompt=prompt,
+            options=ClaudeAgentOptions(model=os.environ["MODEL_ID"],
+                                       allowed_tools=["Read", "Grep", "Glob"], **opts),
+        ):
+            if isinstance(message, ResultMessage):
+                session_id = message.session_id
+        return session_id
+
+    async def main():
+        base = await run("Map the claim settlement pipeline and find the slowest steps.")
+
+        # Resume with a targeted update instead of a full re-exploration.
+        await run(
+            "Since your analysis, settlement/queue.py and settlement/writer.py changed. "
+            "Re-read only those two files and update your findings.",
+            resume=base,
+        )
+
+        # Fork twice from the same baseline to compare designs independently.
+        cache_branch = await run("Design a caching approach for the slow step.",
+                                 resume=base, fork_session=True)
+        batch_branch = await run("Design a batched-write approach for the slow step.",
+                                 resume=base, fork_session=True)
+        print(base, cache_branch, batch_branch)   # three separate session IDs
+
+    asyncio.run(main())
+
+common_mistakes:
+  - mistake: "Resuming a session after big code changes and trusting its answers."
+    fix: "Old tool results are stale. Start fresh with a structured summary, or at least list every changed file."
+  - mistake: "Asking a resumed session to re-explore the whole codebase after a small change."
+    fix: "Name the specific changed files so it re-analyses only those."
+  - mistake: "Exploring two alternative designs one after the other in the same session."
+    fix: "Fork from the shared baseline so each approach develops without the other's context."
+  - mistake: "Thinking a fork protects the files on disk."
+    fix: "Forks branch the conversation only. Use separate git branches or worktrees if both approaches edit code."
+
+exam_tips:
+  - "'Prior context mostly valid, a few files changed' → resume (by name) and tell it which files changed."
+  - "'Prior tool results are stale' or 'large refactor since' → new session with an injected structured summary."
+  - "'Compare two strategies from the same analysis' → fork_session. Distractors: running both in one session, or re-running the whole analysis twice."
+
+current_docs_note: |
+  The CLI matches the exam: claude --resume (-r) accepts a session ID or a session name, and
+  sessions can be named with --name (-n) or renamed with /rename. The CLI flag for forking is
+  --fork-session, used with --resume or --continue. In the Python Agent SDK, the documented options
+  are resume=<session ID> and fork_session=True; resuming by session name is not documented for the
+  SDK, so capture the session_id from the result message.
+
+interview_questions:
+  - q: "When would you start a new session instead of resuming an old one?"
+    a: "When the earlier tool results are stale, for example after a large refactor. A resumed session still contains old file contents and will reason from them. A fresh session seeded with a structured summary of findings, decisions and open questions is more reliable."
+  - q: "What is fork_session for?"
+    a: "It creates a new session that starts with a copy of an existing session's history, so you can explore an alternative from the same baseline. The original stays unchanged, and each branch develops independently, which is ideal for comparing two designs."
+  - q: "You resume a session after a teammate changed three files. What do you tell Claude?"
+    a: "Exactly which three files changed and that it should re-read them and update its findings. That gives targeted re-analysis without paying for a full re-exploration, and it stops Claude relying on the old versions."
+
+lab:
+  title: "Resume, fork and restart an investigation"
+  goal: "Practise the three ways of returning to earlier work and see when each one gives reliable answers."
+  steps:
+    - "In a sample repo, start a named Claude Code session (claude -n 'repo-analysis') and ask for an analysis of one module."
+    - "Edit two files in that module by hand. Resume the session by name and ask a question about them without mentioning the change. Note whether the answer uses old code."
+    - "Ask again, this time naming the two changed files and asking Claude to re-read them. Compare the answers."
+    - "Fork the session twice (CLI: --resume <name> --fork-session, or SDK: resume + fork_session=True) and explore two different refactoring approaches."
+    - "Make a large change (rename or move several files). Start a fresh session with a short structured summary of the earlier findings and compare its reliability with resuming."
+  self_check:
+    - "Did the resumed session use outdated code until you told it which files changed?"
+    - "Did the two forks stay independent of each other, with the original session unchanged?"
+    - "Can you state the rule for resume vs fresh start in one sentence?"
+  expected_result: "Without the changed-file list, the resumed session reasons from old code. With it, answers are current. Forks diverge cleanly. After a large change, the fresh session with a summary is more accurate than resuming."
+
+reteach:
+  analogy: |
+    Think of a detective's case file. Coming back after a weekend, you open the same file and add
+    a note: "the witness changed her statement" (resume with changes). To test two theories, you
+    photocopy the file and work each copy separately (fork). If the whole case was reopened with
+    new evidence, you start a new file with a one-page brief of what still holds (fresh session).
+  industry_example:
+    industry: enterprise_it
+    title: "Migration assessment across sprints"
+    text: |
+      An IT team assessed moving an internal app to a new message broker over three sprints. They
+      resumed the named assessment session each sprint and listed the services that had changed.
+      They forked it to compare "dual-write" and "cut-over" migration plans. After the app's data
+      layer was rewritten mid-project, they started a fresh session with a summary instead of
+      resuming.
+  contrast:
+    tempting: "Always resume the old session – it has the most context."
+    correct: "Resume when context is still valid (and name changed files); start fresh with a summary when tool results are stale."
+    why: "Stale tool results look like facts to the model, so more context can mean more wrong answers."
+
+knowledge_check: ["Q-1.7-01", "Q-1.7-02", "Q-1.7-03"]

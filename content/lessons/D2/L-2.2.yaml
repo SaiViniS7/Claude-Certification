@@ -1,0 +1,229 @@
+id: L-2.2
+domain: D2
+task_statements: ["2.2"]
+order: 8
+title: "Structured error responses for MCP tools"
+level: intermediate
+est_minutes: 25
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 2.2; MCP spec, tools – error handling (https://modelcontextprotocol.io/specification/2025-06-18/server/tools)"
+last_reviewed: 2026-12-09
+prerequisites: ["L-2.1"]
+
+objectives:
+  - "Use the MCP isError flag to tell the agent that a tool call failed."
+  - "Classify failures as transient, validation, business (policy) or permission errors."
+  - "Return structured error metadata (category, retryable flag, plain-language description) instead of 'Operation failed'."
+  - "Tell an access failure apart from a valid empty result."
+  - "Recover from transient errors inside a subagent and pass only unresolved errors, with partial results, to the coordinator."
+
+simple_explanation: |
+  Tools fail. A database times out, a customer types a bad date, a refund breaks a policy rule, or the
+  agent isn't allowed to see a record. What matters is what the agent does *next*. It can only decide
+  well if the error tells it what went wrong.
+
+  In MCP, a tool reports a failure inside its normal result by setting **`isError: true`**. The error
+  text goes in the result's `content`, so the model can read it. (Problems like an unknown tool name
+  are different: they are protocol errors, not tool results.)
+
+  Inside that content, return **structured metadata**, not just "Operation failed":
+
+  - **errorCategory** – one of:
+    - **transient**: timeout, service unavailable. Trying again may work.
+    - **validation**: the input was wrong (bad format, missing field). Fix the input, then retry.
+    - **business**: a policy rule blocks it (e.g. refund over the limit). Retrying won't help.
+    - **permission**: the caller isn't allowed. Retrying won't help; escalate or ask.
+  - **isRetryable** – true or false, so the agent doesn't waste retries.
+  - **description** – a plain sentence. For business errors, add a customer-friendly explanation the
+    agent can pass on.
+
+  One more rule: **an empty result is not an error.** "No orders found" is a successful query with zero
+  matches. "Order database unreachable" is a failure. If both come back as `[]`, the agent will tell a
+  customer they have no orders when the system was just down.
+
+why_it_matters: |
+  A generic error leaves the agent two bad options: retry blindly (wasting calls on errors that will
+  never succeed) or give up (on errors a retry would fix). Structured errors let it retry a timeout,
+  fix a bad input, explain a policy limit kindly, or escalate a permission problem. In multi-agent
+  systems the same metadata lets the coordinator decide whether to retry, try another source, or carry
+  on with partial results.
+
+how_claude_uses_it: |
+  The tool result, including `isError` and the error content, is added to the conversation as the
+  tool_result. Claude reads it like any other result and reasons about the next step. If the content
+  says "category: transient, retryable: true", it will usually retry. If it says "business rule:
+  refunds over 500 need a supervisor, retryable: false", it explains this to the customer or escalates.
+  Without that detail it has to guess.
+
+key_concepts:
+  - term: "isError"
+    definition: "The MCP flag on a tools/call result that marks it as a failed tool execution. The error details go in the result content."
+  - term: "Transient error"
+    definition: "A temporary failure such as a timeout or an unavailable service. Usually retryable."
+  - term: "Validation error"
+    definition: "The input was invalid. Retrying only helps after the input is corrected."
+  - term: "Business error"
+    definition: "A policy rule blocks the action. Not retryable; the agent should explain or escalate."
+  - term: "Permission error"
+    definition: "The caller lacks access. Not retryable without a change in access."
+  - term: "Valid empty result"
+    definition: "A successful query that found nothing. Must not be reported as an error, and an error must not be reported as empty."
+
+business_scenario:
+  industry: banking
+  title: "The dispute agent that retried a policy refusal five times"
+  text: |
+    A card issuer's support agent used an MCP tool `open_chargeback`. Every failure returned
+    `{"error": "Operation failed"}`. When a dispute was outside the 120-day window, the agent retried
+    five times, then told the customer "there's a temporary problem, please try later". The customer
+    called back the next day, angry. The team changed the tool to return `isError: true` with
+    `errorCategory: business`, `isRetryable: false`, and a customer message: "Disputes must be raised
+    within 120 days of the transaction". Timeouts now return `errorCategory: transient`,
+    `isRetryable: true`. The agent stopped retrying refusals and explained them clearly on the first try.
+
+diagram:
+  kind: graphviz
+  caption: "The error category decides the next step; a generic error hides it."
+  source: |
+    digraph G {
+      rankdir=TB;
+      call  [label="Tool call fails\n(isError: true)"];
+      cat   [label="errorCategory?"];
+      tr    [label="transient\nretry (bounded)"];
+      val   [label="validation\nfix input, retry"];
+      bus   [label="business\nexplain to customer"];
+      perm  [label="permission\nescalate / ask"];
+      ok    [label="Query runs\nfinds nothing"];
+      empty [label="Success, 0 matches\n(NOT an error)"];
+      ok -> empty;
+      call -> cat;
+      cat -> tr; cat -> val; cat -> bus; cat -> perm;
+    }
+
+implementation: |
+  1. **List every way each tool can fail** and assign a category: transient, validation, business, permission.
+  2. **Return failures as tool results with isError: true**, not as exceptions that crash the loop or as fake success.
+  3. **Put structured JSON in the error content:** errorCategory, isRetryable, a description, and for
+     business errors a customer-friendly message.
+  4. **Return empty matches as success** with an explicit empty list (and perhaps `found: false`).
+  5. **In subagents, retry transient errors locally** a small number of times.
+  6. **Propagate only what can't be resolved**, with what was attempted and any partial results, so the
+     coordinator can decide.
+
+code:
+  language: python
+  caption: "An MCP tool handler that returns structured errors in an isError result (illustrative; the error fields are your own convention)."
+  runnable: false
+  source: |
+    import json
+
+    REFUND_LIMIT = 500
+
+    def tool_result(payload: dict, is_error: bool = False) -> dict:
+        """Shape of an MCP tools/call result: content blocks plus the isError flag."""
+        return {
+            "content": [{"type": "text", "text": json.dumps(payload)}],
+            "isError": is_error,
+        }
+
+    def error(category: str, retryable: bool, description: str, customer_message: str | None = None) -> dict:
+        payload = {"errorCategory": category, "isRetryable": retryable, "description": description}
+        if customer_message:
+            payload["customerMessage"] = customer_message
+        return tool_result(payload, is_error=True)
+
+    def process_refund(args: dict, caller_can_refund: bool) -> dict:
+        order_id = args.get("order_id", "")
+        amount = args.get("amount")
+
+        if not order_id.startswith("ORD-"):
+            return error("validation", False, "order_id must look like ORD-123456. Ask for the correct number.")
+        if not caller_can_refund:
+            return error("permission", False, "This agent may not issue refunds. Escalate to a human agent.")
+        if amount is not None and amount > REFUND_LIMIT:
+            return error(
+                "business", False,
+                f"Refund {amount} exceeds the {REFUND_LIMIT} limit for automated refunds.",
+                customer_message="Refunds of this size need a specialist. I'm passing your case to one now.",
+            )
+        try:
+            receipt = payments_api_refund(order_id, amount)       # your backend call
+        except TimeoutError:
+            return error("transient", True, "Payments service timed out after 10s. Safe to retry.")
+        return tool_result({"status": "refunded", "receipt_id": receipt})
+
+    def search_orders(args: dict) -> dict:
+        try:
+            rows = orders_db_search(args["customer_id"])           # your backend call
+        except ConnectionError:
+            return error("transient", True, "Order database unreachable. Results unknown, not empty.")
+        # A valid empty result is a SUCCESS with zero matches.
+        return tool_result({"matches": rows, "count": len(rows)})
+
+common_mistakes:
+  - mistake: "Returning a generic 'Operation failed' for every failure."
+    fix: "Return errorCategory, isRetryable and a clear description so the agent can choose the right recovery."
+  - mistake: "Catching a timeout and returning an empty list as success."
+    fix: "Return isError: true with a transient category. Reserve empty success for real 'no matches' results."
+  - mistake: "Letting the agent retry business-rule refusals."
+    fix: "Mark business and permission errors isRetryable: false and include a customer-friendly explanation."
+  - mistake: "Sending every transient blip straight up to the coordinator."
+    fix: "Retry transient errors locally in the subagent; propagate only unresolved errors, with partial results and what was tried."
+
+exam_tips:
+  - "Answers with 'generic error message', 'return empty results as success' or 'terminate the whole workflow' are the classic distractors."
+  - "If the stem says the agent wastes retries, look for the option that adds a retryable flag and an error category."
+  - "If the stem says the agent told a customer 'no records' during an outage, the issue is access failure vs valid empty result."
+  - "For subagents: local recovery for transient errors, then propagate the unresolved ones with partial results."
+
+current_docs_note: |
+  The MCP spec defines `isError` on a tools/call result and separates tool execution errors (reported
+  with isError: true so the model can see them) from JSON-RPC protocol errors such as an unknown tool.
+  Fields like `errorCategory` and `isRetryable` are not part of the MCP spec. They are a design
+  convention you put inside the result content, which is what the exam guide describes.
+
+interview_questions:
+  - q: "How should an MCP tool report that a payment service timed out?"
+    a: "As a tool result with isError: true, and content that says errorCategory transient, isRetryable true, and a short description. The agent (or subagent) can then retry a bounded number of times instead of guessing, and report the failure with what it tried if retries don't work."
+  - q: "Why is returning an empty list on failure dangerous?"
+    a: "Because the agent can't tell 'nothing exists' from 'I couldn't look'. It will confidently tell the user there are no records, or the coordinator will treat a gap as complete coverage. Failures must be marked as errors; only real zero-match queries should return an empty success."
+
+lab:
+  title: "Add structured errors to your support tools"
+  exercise: EX1
+  goal: "Give each tool categorised, structured error responses and check that the agent reacts correctly to each category."
+  steps:
+    - "Take the tools from the L-2.1 lab and list the failure cases for each one."
+    - "Make each tool return isError: true with errorCategory, isRetryable and description for failures."
+    - "Add a customer-friendly message to every business-rule error."
+    - "Return 'no matches' as a successful empty result, separate from an unreachable-backend error."
+    - "Simulate each category (timeout, bad input, policy limit, no permission) and run the agent on each."
+    - "Record what the agent did: retried, asked for corrected input, explained, or escalated."
+  self_check:
+    - "Does the agent retry the transient error but not the business error?"
+    - "When the backend is down, does the agent avoid saying 'you have no orders'?"
+    - "Does the customer see a clear explanation for the policy refusal?"
+  expected_result: "Each error category leads to a different, correct action, and no failure is ever shown to the agent as an empty success."
+
+reteach:
+  analogy: |
+    Imagine calling a help desk and hearing only "it didn't work". You don't know whether to wait,
+    re-enter your details, or give up. Now imagine "the server is busy, try in a minute" or "your
+    licence doesn't include this feature". Each tells you exactly what to do. Structured errors give the
+    agent that second kind of answer.
+  industry_example:
+    industry: enterprise_it
+    title: "Access-request bot and the missing manager"
+    text: |
+      An IT service desk agent used a tool `grant_app_access`. When the directory service was down, the
+      tool returned `{"groups": []}`, and the agent told employees they "have no access to request".
+      After the fix, an outage returns isError with category transient and retryable true. A request
+      for an app that needs a manager's approval returns category business with the message "Your
+      manager must approve access to the finance app". The bot now waits and retries outages, and it
+      routes approval cases correctly.
+  contrast:
+    tempting: "Return a single generic error so tools stay simple, and let Claude work out what happened."
+    correct: "Return isError plus errorCategory, isRetryable and a clear description for each failure type."
+    why: "Claude can't see your backend. Without the category it can't tell a retryable timeout from a final policy refusal."
+
+knowledge_check: ["Q-2.2-01", "Q-2.2-02", "Q-2.2-03"]

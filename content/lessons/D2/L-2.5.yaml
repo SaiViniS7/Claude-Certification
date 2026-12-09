@@ -1,0 +1,207 @@
+id: L-2.5
+domain: D2
+task_statements: ["2.5"]
+order: 11
+title: "Built-in tools: Read, Write, Edit, Bash, Grep and Glob"
+level: beginner
+est_minutes: 20
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 2.5; Claude Code tools reference (https://code.claude.com/docs/en/tools-reference); Agent SDK Python reference (https://code.claude.com/docs/en/agent-sdk/python)"
+last_reviewed: 2026-12-09
+prerequisites: []
+
+objectives:
+  - "Pick Grep for searching file contents and Glob for matching file paths."
+  - "Use Edit for targeted changes, and fall back to Read + Write when the anchor text isn't unique."
+  - "Explore an unfamiliar codebase incrementally: Grep for entry points, then Read to follow imports."
+  - "Trace a function used through wrapper modules by listing exported names and searching for each."
+
+simple_explanation: |
+  Claude Code and the Agent SDK come with built-in tools. Each one has a clear job:
+
+  | Tool | Use it to… | Example |
+  |---|---|---|
+  | **Grep** | search *inside* files for text or a pattern | find every caller of `calculate_premium` |
+  | **Glob** | find files by *name or path* pattern | find all `**/*.test.tsx` files |
+  | **Read** | load a file's full contents | open the file Grep pointed to |
+  | **Write** | create a file or replace a whole file | write a new module |
+  | **Edit** | change one specific piece of a file | rename a variable on one line |
+  | **Bash** | run commands | run the tests, run git |
+
+  The easy one to mix up: **Grep looks at contents; Glob looks at file names.** "Where is this error
+  message?" is Grep. "Which files are migrations?" is Glob.
+
+  **Edit works by unique text matching.** You give the exact text to replace, and it must appear only
+  once in the file. If the same text appears several times, Edit can't tell which one you mean and
+  fails. The reliable fallback is **Read the whole file, then Write the corrected version**.
+
+  **Explore incrementally.** Don't read every file up front; that floods the context. Start with
+  **Grep** to find entry points (a route name, an error message), then **Read** those files and follow
+  their imports one step at a time. If a function is re-exported through wrapper modules, first list
+  what the wrapper exports, then **Grep for each exported name** across the codebase.
+
+why_it_matters: |
+  Picking the right built-in saves time and context. A Glob where Grep was needed finds nothing. Reading
+  a whole repository up front wastes the context window and hides the important parts. A failing Edit
+  that's retried again and again stalls the task. These choices show up constantly in developer
+  productivity agents and in exam scenario questions about exploring legacy code.
+
+how_claude_uses_it: |
+  Claude chooses built-in tools from their descriptions, like any other tool. Its results land in the
+  context, so every large Read costs space. Claude is most effective when it narrows first (Grep, Glob)
+  and reads second. With Edit, it must supply an `old_string` that matches exactly once. When that's
+  impossible, it can Read the file and Write it back in full.
+
+key_concepts:
+  - term: "Grep"
+    definition: "Searches file contents for text or regex patterns, such as function names, error messages or imports."
+  - term: "Glob"
+    definition: "Matches file paths by pattern, such as **/*.test.tsx or src/**/migrations/*.sql."
+  - term: "Edit"
+    definition: "Replaces a specific piece of text in a file. The text to replace must be unique in that file."
+  - term: "Read + Write fallback"
+    definition: "Load the full file, change it, and write the whole file back, when Edit can't find a unique anchor."
+  - term: "Incremental exploration"
+    definition: "Grep for entry points, Read those files, follow imports step by step, instead of reading everything up front."
+
+business_scenario:
+  industry: enterprise_it
+  title: "Mapping a 15-year-old billing monolith"
+  text: |
+    A software company asked an Agent SDK assistant to explain how invoices are generated in a legacy
+    billing system with 3,000 files. The first attempt read every file under `src/`, ran out of context
+    and gave vague answers about "typical patterns". The second run started with Grep for the
+    `/invoices` route and the `generate_invoice` name. It then read only the handler and followed its
+    imports into three modules. When it found `generate_invoice` re-exported through a `billing/api.py`
+    wrapper, it listed the wrapper's exports and grepped for each one. That found two callers the first
+    run missed. A config file had the same block twice, so Edit failed. The agent read the file and
+    wrote it back with only the second block changed.
+
+diagram:
+  kind: graphviz
+  caption: "Narrow first, read second: Grep or Glob find the target, Read follows the trail."
+  source: |
+    digraph G {
+      rankdir=LR;
+      q     [label="Question about\nthe codebase"];
+      grep  [label="Grep\n(contents: names,\nerrors, imports)"];
+      glob  [label="Glob\n(paths: **/*.test.tsx)"];
+      read  [label="Read entry file,\nfollow imports"];
+      edit  [label="Edit\n(unique anchor)"];
+      rw    [label="Read + Write\n(anchor not unique)"];
+      q -> grep [label="what's inside"];
+      q -> glob [label="which files"];
+      grep -> read;
+      glob -> read;
+      read -> edit;
+      read -> rw [style=dashed];
+    }
+
+implementation: |
+  1. **Ask: am I searching for content or for file names?** Content → Grep. Names/paths → Glob.
+  2. **Find entry points with Grep** (route strings, function names, error messages).
+  3. **Read only the files that matter** and follow imports one hop at a time.
+  4. **For wrapper modules,** list the exported names, then Grep for each name across the codebase.
+  5. **Change code with Edit** using an anchor that appears exactly once.
+  6. **If Edit fails for a non-unique match,** Read the full file and Write it back with the change.
+  7. **Use Bash** for running tests, builds and git, not for searching that Grep or Glob already cover.
+
+code:
+  language: python
+  caption: "A read-only Agent SDK exploration agent that explores incrementally (illustrative)."
+  runnable: false
+  source: |
+    import asyncio
+    import os
+    from claude_agent_sdk import ClaudeAgentOptions, query
+
+    EXPLORE_PROMPT = """You explore an unfamiliar codebase. Work incrementally:
+    1. Use Grep to find entry points (route strings, function names, error messages).
+    2. Use Glob only to find files by name or path pattern (e.g. **/*_test.py).
+    3. Read only the files Grep or Glob pointed to, then follow their imports one step at a time.
+    4. If a function is re-exported by a wrapper module, list the wrapper's exported names,
+       then Grep for each name across the codebase.
+    Never read whole directories up front. Report file paths and line numbers for every claim."""
+
+    options = ClaudeAgentOptions(
+        model=os.environ["MODEL_ID"],
+        system_prompt=EXPLORE_PROMPT,
+        allowed_tools=["Read", "Grep", "Glob"],          # auto-approved (naming Grep/Glob also enables them on macOS/Linux)
+        disallowed_tools=["Write", "Edit", "Bash"],      # removed: this agent only reads
+    )
+
+    async def main() -> None:
+        async for message in query(prompt="Explain how invoices are generated.", options=options):
+            print(message)
+
+    asyncio.run(main())
+
+common_mistakes:
+  - mistake: "Using Glob to find where a function is called."
+    fix: "Glob matches file names only. Use Grep to search file contents for the function name."
+  - mistake: "Reading every file in the repository before answering."
+    fix: "Grep for entry points, then Read only the relevant files and follow imports step by step."
+  - mistake: "Retrying Edit with the same non-unique anchor text."
+    fix: "Read the whole file and Write it back with the change (or choose an anchor that really is unique)."
+  - mistake: "Grepping only for the original function name when it's re-exported through wrappers."
+    fix: "List the wrapper's exported names, then Grep for each one."
+
+exam_tips:
+  - "'Find files matching a naming pattern' → Glob. 'Find all callers / where this error is raised' → Grep."
+  - "'Edit fails because the text appears more than once' → Read + Write fallback."
+  - "'Understand an unfamiliar codebase' → Grep for entry points then Read to follow imports. 'Read all files first' is the distractor."
+  - "Bash can run grep or find, but the exam expects the purpose-built Grep and Glob tools for searching."
+
+current_docs_note: |
+  Current Claude Code docs (https://code.claude.com/docs/en/tools-reference) add three details. (1) When
+  `old_string` isn't unique, Edit can also take a longer, unique string or set `replace_all: true` to change
+  every copy. Neither helps when only one of several identical blocks should change; then the guide's
+  Read + Write fallback applies. (2) On macOS, Linux and WSL, Glob and Grep are left out of the default
+  tool set, and Claude searches with `find` and `grep` through Bash instead (they run embedded tools).
+  Naming Glob or Grep in `--tools` / `--allowedTools`, or the matching Agent SDK options, brings them back.
+  On Windows they are part of the default set. The content-vs-path distinction the exam tests is the
+  same either way. (3) In the Agent SDK, `allowed_tools` auto-approves tools but doesn't restrict the
+  agent to them; use `disallowed_tools` to remove tools (https://code.claude.com/docs/en/agent-sdk/python).
+
+interview_questions:
+  - q: "You join a team with a large legacy codebase. How do you get an agent to explain one feature efficiently?"
+    a: "Have it start narrow: Grep for the feature's route, function name or an error message to find the entry point. Then Read that file and follow its imports one hop at a time. If functions are re-exported through wrappers, list the exports and Grep each name. Reading everything up front wastes context and produces vague answers."
+  - q: "An Edit keeps failing on a config file. What's happening and what do you do?"
+    a: "Edit needs the text to replace to appear exactly once. If the same block appears several times, it can't pick one. Read the full file, make the change to the right block, and Write the whole file back. Or use a longer anchor if one is genuinely unique."
+
+lab:
+  title: "Explore a codebase with the right built-in tools"
+  goal: "Answer questions about an unfamiliar repository using Grep, Glob and Read incrementally, and practise the Edit fallback."
+  steps:
+    - "On macOS, Linux or WSL, Glob and Grep are off by default (see the current docs note). Turn them on, or treat Bash find / grep calls as the same choice."
+    - "Pick an open-source repo you don't know. Ask Claude Code to list all test files by pattern and check it uses Glob."
+    - "Ask where a specific error message is raised and check it uses Grep, not Glob or full reads."
+    - "Ask how one feature works. Watch that it Greps for an entry point and Reads files one import at a time."
+    - "Find a function exported through an index or wrapper module. Ask for all its callers and check it searches for each exported name."
+    - "Create a file with two identical blocks and ask Claude to change only the second. Observe the Edit failure and the Read + Write fallback."
+  self_check:
+    - "Did each question use the tool whose job matches it (contents → Grep, names → Glob)?"
+    - "Did the agent avoid reading whole directories up front?"
+    - "Did the duplicate-block change succeed without altering the first block?"
+  expected_result: "Each question is answered with a short, targeted chain of tool calls, and the duplicate-block change is made correctly via Read + Write."
+
+reteach:
+  analogy: |
+    In a library, the catalogue tells you which books exist by title (Glob). The index at the back of a
+    book tells you which pages mention a word (Grep). You don't read every book on the shelf to find one
+    fact. You use the catalogue or the index, then read the pages they point to.
+  industry_example:
+    industry: insurance
+    title: "Finding every use of the old rating function"
+    text: |
+      An insurer was retiring `rate_policy_v1`. The agent first grepped for the name and found 4 callers.
+      Then it noticed `rating/__init__.py` re-exported it as `rate_policy` and `legacy_rate`. It grepped
+      for both names and found 11 more callers in the quoting and renewals modules. To list the rating
+      test files it used Glob `**/test_rating*.py`. A duplicated threshold block in one config file
+      made Edit fail, so it read and rewrote that file.
+  contrast:
+    tempting: "Read every file in the repository first so nothing is missed."
+    correct: "Grep for entry points, Read only the files that matter, and follow imports step by step."
+    why: "Reading everything floods the context and buries the details; targeted search keeps the facts that matter in view."
+
+knowledge_check: ["Q-2.5-01", "Q-2.5-02", "Q-2.5-03"]

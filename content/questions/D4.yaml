@@ -1,0 +1,477 @@
+# D4 Prompt Engineering & Structured Output – original practice questions (not official exam questions).
+questions:
+  - id: Q-4.1-01
+    domain: D4
+    task_statements: ["4.1"]
+    topic: "Explicit criteria"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.1"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "An internal code reviewer built on Claude reports too many unimportant issues. Which prompt change is most likely to improve precision?"
+    options:
+      - {key: A, text: "Add 'Be conservative and only report issues you are highly confident about.'"}
+      - {key: B, text: "List the specific issue categories to report, and the categories to ignore."}
+      - {key: C, text: "Ask Claude to rate its confidence from 1 to 10 for every finding."}
+      - {key: D, text: "Increase max_tokens so Claude has room to think about each issue."}
+    correct: [B]
+    explanation: "Precision improves when the prompt defines what counts as an issue. Named report and skip categories give the model a decision rule it applies consistently."
+    option_explanations:
+      A: "Confidence wording doesn't tell the model which issues matter, so results stay inconsistent and noisy."
+      B: "Correct. Explicit categories (and exclusions) define what to report, which directly removes false positives."
+      C: "Self-reported confidence isn't calibrated to your standards; it adds a number but doesn't change what is reported."
+      D: "max_tokens only caps output length. It has nothing to do with which findings are reported."
+    hint: "Think about what the model needs to know to decide whether something counts as an issue."
+
+  - id: Q-4.1-02
+    domain: D4
+    task_statements: ["4.1"]
+    topic: "Severity rubric"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.1"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A bank's review prompt asks Claude to label each finding 'high', 'medium' or 'low'. The same kind of issue is rated differently from one PR to the next. What is the best fix?"
+    options:
+      - {key: A, text: "Define each severity level in the prompt with a concrete code example from the codebase."}
+      - {key: B, text: "Ask Claude to explain its severity choice in more detail."}
+      - {key: C, text: "Run the review twice and keep the higher severity."}
+      - {key: D, text: "Replace the three levels with a 1–100 numeric score."}
+    correct: [A]
+    explanation: "Inconsistent ratings mean the levels are undefined. A rubric with one concrete example per level anchors each label, so the same issue gets the same rating."
+    option_explanations:
+      A: "Correct. Concrete examples per level give the model a fixed reference point, which makes severity consistent."
+      B: "Longer explanations don't create a shared definition of the levels; the inconsistency remains."
+      C: "Taking the maximum of two noisy ratings biases results upward without making them consistent."
+      D: "A finer scale with no definitions is even harder to apply consistently than three undefined labels."
+    hint: "The labels exist, but what does 'high' actually mean to the model?"
+
+  - id: Q-4.1-03
+    domain: D4
+    task_statements: ["4.1"]
+    topic: "Restoring trust in automated review"
+    type: multi_select
+    difficulty: certification
+    scenario: S5
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.1; scenario 5"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "An insurer runs Claude Code in CI to review pull requests. Analysis shows that 'performance' findings are 80% false positives, while 'security' and 'data-handling' findings are mostly accurate. Developers have started ignoring all review comments. Which TWO actions should the team take first? (Select 2)"
+    options:
+      - {key: A, text: "Temporarily disable the performance category while its criteria are rewritten."}
+      - {key: B, text: "Add 'only report findings you are very confident about' to the whole prompt."}
+      - {key: C, text: "Rewrite the performance criteria with explicit patterns to report and to skip, with examples."}
+      - {key: D, text: "Ask developers to keep reading every comment until the tool improves."}
+      - {key: E, text: "Raise the temperature so the reviewer explores more possible issues."}
+    correct: [A, C]
+    select_count: 2
+    explanation: "A noisy category erodes trust in the accurate ones. Switch it off now to restore trust, and fix it with explicit criteria before turning it back on."
+    option_explanations:
+      A: "Correct. Disabling the noisy category immediately stops the false positives that are destroying trust in the accurate findings."
+      B: "A blanket confidence instruction doesn't define what a performance issue is, and it may suppress accurate security findings too."
+      C: "Correct. Precise report/skip criteria with examples fix the root cause, so the category can be re-enabled later."
+      D: "This asks people to absorb the cost of the noise instead of fixing it; trust will keep falling."
+      E: "Higher temperature adds randomness, which tends to increase inconsistent findings rather than reduce them."
+    hint: "One action protects trust right now; the other fixes the cause."
+
+  # ---------------------------------------------------------------- 4.2 few-shot
+  - id: Q-4.2-01
+    domain: D4
+    task_statements: ["4.2"]
+    topic: "Few-shot prompting"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.2"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "Claude's summaries of IT incidents use a different layout almost every time, even though the prompt describes the layout in detail. What is usually the most effective fix?"
+    options:
+      - {key: A, text: "Add two or three example incidents with the exact summary layout you want."}
+      - {key: B, text: "Write the layout description in capital letters."}
+      - {key: C, text: "Lower max_tokens so the summaries are shorter."}
+      - {key: D, text: "Ask Claude to promise it will follow the layout."}
+    correct: [A]
+    explanation: "Examples show the exact format, which removes the ambiguity that a written description leaves. Few-shot examples are the standard fix for inconsistent formatting."
+    option_explanations:
+      A: "Correct. Worked examples act like a specification of the output, so the layout becomes consistent."
+      B: "Shouting the instruction doesn't remove the ambiguity in the description; modern models can even over-apply emphasised rules."
+      C: "A token limit changes length, not layout, and may cut summaries off mid-section."
+      D: "A promise adds no information about what the layout should look like, so the drift continues."
+    hint: "Is the problem the model's effort, or the room for interpretation in the description?"
+
+  - id: Q-4.2-02
+    domain: D4
+    task_statements: ["4.2"]
+    topic: "Choosing examples"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.2"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "A claims classifier is accurate on clear cases but inconsistent on emails that could be either 'storm' or 'flood'. You can add three examples to the prompt. Which set is best?"
+    options:
+      - {key: A, text: "Three clear storm cases, so the model is confident about storms."}
+      - {key: B, text: "Three borderline storm/flood emails, each with a short reason why the chosen label beats the other."}
+      - {key: C, text: "Three random emails from last week's inbox."}
+      - {key: D, text: "Three very long emails, so the model sees as much text as possible."}
+    correct: [B]
+    explanation: "Few-shot examples work best when they target the ambiguous cases and show the reasoning that separates the plausible labels."
+    option_explanations:
+      A: "Clear cases are already handled correctly; spending examples on them teaches nothing about the borderline problem."
+      B: "Correct. Borderline examples with contrastive reasons teach the exact judgment the model gets wrong."
+      C: "Random examples will mostly be easy cases and may not include a single storm/flood boundary case."
+      D: "Length isn't the issue; long examples cost tokens without targeting the ambiguity."
+    hint: "Where is the model actually going wrong?"
+
+  - id: Q-4.2-03
+    domain: D4
+    task_statements: ["4.2"]
+    topic: "Few-shot for extraction"
+    type: multi_select
+    difficulty: certification
+    scenario: S6
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.2; scenario 6"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A bank extracts fields from loan documents that come in many layouts. Two problems appear: dates are formatted inconsistently, and when a document has no co-applicant, Claude sometimes invents a co-applicant name. Which TWO changes address both problems most directly? (Select 2)"
+    options:
+      - {key: A, text: "Add an example whose output shows dates in the required YYYY-MM-DD format."}
+      - {key: B, text: "Add an example of a document with no co-applicant where the output shows co_applicant: null."}
+      - {key: C, text: "Tell Claude it will be penalised for wrong answers."}
+      - {key: D, text: "Use only documents with the most common layout in the examples."}
+      - {key: E, text: "Increase temperature so Claude adapts better to unusual layouts."}
+    correct: [A, B]
+    select_count: 2
+    explanation: "One example fixes the format by showing it; another shows that null is the right output for missing data, which reduces invented values."
+    option_explanations:
+      A: "Correct. An example with the exact date format removes the inconsistency the written rule left."
+      B: "Correct. Showing null for a missing co-applicant teaches the model that empty is allowed, so it stops inventing names."
+      C: "Threats don't define the format or the handling of missing values, so neither problem is addressed."
+      D: "Examples should be varied; using only one layout makes the model copy surface features and generalise worse."
+      E: "Higher temperature adds randomness, which tends to increase inconsistency and invented values."
+    hint: "One example teaches the format; another teaches what to do when a value is absent."
+
+  # ---------------------------------------------------------------- 4.3 structured output
+  - id: Q-4.3-01
+    domain: D4
+    task_statements: ["4.3"]
+    topic: "Structured output via tool use"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.3"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "Your code must parse Claude's output as JSON that matches a fixed schema. According to the exam guide, what is the most reliable approach?"
+    options:
+      - {key: A, text: "Ask for 'JSON only, no other text' in the system prompt."}
+      - {key: B, text: "Define a tool whose input_schema is the required JSON Schema and read the tool call's arguments."}
+      - {key: C, text: "Ask for Markdown and convert it to JSON with a regular expression."}
+      - {key: D, text: "Post-process the reply by deleting everything before the first '{'."}
+    correct: [B]
+    explanation: "A tool's input_schema makes Claude produce arguments in that JSON shape. The exam treats tool use with JSON schemas as the most reliable way to get schema-compliant output."
+    option_explanations:
+      A: "Prompt wording reduces format errors but doesn't guarantee them away; occasional broken or renamed fields remain."
+      B: "Correct. The schema in the tool definition shapes the output, and you read the structured arguments directly."
+      C: "Converting Markdown with regular expressions is fragile and adds a new source of parsing errors."
+      D: "Trimming text is a workaround that fails on trailing text, comments or missing brackets."
+    hint: "Which option gives the model an actual schema to follow?"
+
+  - id: Q-4.3-02
+    domain: D4
+    task_statements: ["4.3"]
+    topic: "tool_choice"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.3"
+    last_reviewed: 2026-12-09
+    stem: "In the exam guide's framing, you give Claude three extraction tools and it must always respond by calling one of them, but it may choose which. Which tool_choice setting matches this?"
+    options:
+      - {key: A, text: "auto"}
+      - {key: B, text: "any"}
+      - {key: C, text: "A forced tool, naming extract_invoice"}
+      - {key: D, text: "none"}
+    correct: [B]
+    explanation: "In the guide's framing, 'any' requires a tool call but lets the model pick which tool; auto allows a text reply; forcing names one specific tool."
+    option_explanations:
+      A: "auto lets Claude reply in plain text instead of calling a tool, so a tool call isn't guaranteed."
+      B: "Correct. 'any' means Claude must call some tool from the list, and it chooses which."
+      C: "Forcing a named tool removes the choice between the three tools, which the scenario needs."
+      D: "none stops Claude from calling tools at all, the opposite of what is needed."
+    current_docs_note: "On the newest models (e.g. Opus 5.5, Sonnet 5.5) the API currently rejects tool_choice 'any' and forced tools with HTTP 400; use 'auto' with strict tools and an instruction, or structured outputs. The exam follows the guide's framing."
+    hint: "One setting allows text, one names a single tool, one requires a tool but not a specific one."
+
+  - id: Q-4.3-03
+    domain: D4
+    task_statements: ["4.3"]
+    topic: "Schema design against fabrication"
+    type: multi_select
+    difficulty: certification
+    scenario: S6
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.3; scenario 6"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "An insurer extracts claim data with a strict tool schema. Output always parses, but reviewers find two problems: policy numbers are invented when the form leaves them blank, and unusual damage types are forced into the closest listed category. Which TWO schema changes fix these? (Select 2)"
+    options:
+      - {key: A, text: "Make policy_number nullable and instruct Claude to use null when it isn't on the form."}
+      - {key: B, text: "Add 'other' (with a damage_type_detail field) and 'unclear' to the damage_type enum."}
+      - {key: C, text: "Make every field required so nothing is left out."}
+      - {key: D, text: "Remove the enum and let damage_type be free text."}
+      - {key: E, text: "Turn off strict mode so Claude has more freedom."}
+    correct: [A, B]
+    select_count: 2
+    explanation: "Nullable fields give the model a legitimate way to say 'not present', and enum escape values stop it forcing real-world variety into the wrong category."
+    option_explanations:
+      A: "Correct. A nullable field with a clear rule removes the pressure to fill a blank with an invented number."
+      B: "Correct. 'other' plus detail and 'unclear' let unusual or ambiguous damage be reported honestly."
+      C: "Making everything required is the cause of invented values, so this makes the first problem worse."
+      D: "Free text fixes forced categories but loses consistent values that downstream systems depend on; an enum with escape values keeps both."
+      E: "Turning off strict mode can bring back parse errors and does nothing about invented values or forced categories."
+    hint: "Give the model honest ways to say 'missing' and 'doesn't fit'."
+
+  # ---------------------------------------------------------------- 4.4 validation and retry
+  - id: Q-4.4-01
+    domain: D4
+    task_statements: ["4.4"]
+    topic: "Feedback retries"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.4"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "An extracted bank statement fails validation because the closing balance doesn't match the transactions. What should the retry request include to be most effective?"
+    options:
+      - {key: A, text: "Only the instruction 'That was wrong, please try again.'"}
+      - {key: B, text: "The original statement, the failed extraction and the specific validation error."}
+      - {key: C, text: "A different, shorter prompt with no reference to the first attempt."}
+      - {key: D, text: "The validation error only, without the original statement."}
+    correct: [B]
+    explanation: "An effective retry gives the model the source to re-read, its previous output and exactly what failed, so it can correct the right fields."
+    option_explanations:
+      A: "Generic feedback gives no clue what to fix, so the model often repeats the same mistake."
+      B: "Correct. Document + failed output + specific errors is the feedback-loop pattern that fixes most validation failures."
+      C: "Starting over without the error information throws away what was learned about the failure."
+      D: "Without the statement the model can't re-read the transactions to find the right numbers."
+    hint: "What does the model need in order to find and fix the exact mistake?"
+
+  - id: Q-4.4-02
+    domain: D4
+    task_statements: ["4.4"]
+    topic: "When retries can't help"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.4"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "A pipeline retries extraction up to five times when the 'date_of_loss' field fails validation. Logs show some documents fail all five times. Investigation shows those documents never mention a date of loss. What should change?"
+    options:
+      - {key: A, text: "Raise the retry limit to ten."}
+      - {key: B, text: "Return null for date_of_loss with a flag and route those documents to a human, without retrying."}
+      - {key: C, text: "Tell Claude to estimate the most likely date from context."}
+      - {key: D, text: "Fill in the document's received date as the date of loss."}
+    correct: [B]
+    explanation: "Retries can't recover information that isn't in the source. The right outcome is an explicit null with a flag and human follow-up."
+    option_explanations:
+      A: "More retries waste cost and time; the value still isn't in the document, so they will keep failing."
+      B: "Correct. Absent information should be reported as absent and routed, not retried."
+      C: "Estimating creates a fabricated value that looks authoritative, which is worse than an honest gap."
+      D: "The received date is a different fact; using it would silently corrupt claim data."
+    hint: "Can any number of retries find something that isn't written down?"
+
+  - id: Q-4.4-03
+    domain: D4
+    task_statements: ["4.4"]
+    topic: "Self-check fields"
+    type: scenario
+    difficulty: certification
+    scenario: S6
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.4; scenario 6"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "A procurement team extracts purchase orders into their ERP. Occasionally a PO's printed total disagrees with the sum of its lines, and the extraction silently uses one of the two numbers, so errors reach finance unnoticed. What is the best design change?"
+    options:
+      - {key: A, text: "Ask Claude to always trust the printed total."}
+      - {key: B, text: "Add stated_total, calculated_total and conflict_detected fields, validate them in code, and route conflicts to review."}
+      - {key: C, text: "Run the extraction twice and keep the result if both runs agree."}
+      - {key: D, text: "Ask Claude to 'double-check the maths' in the prompt."}
+    correct: [B]
+    explanation: "Self-check fields make the disagreement explicit and machine-checkable, so code can catch it and send it to a person instead of letting one number win silently."
+    option_explanations:
+      A: "Always trusting the printed total hides the cases where the printed total is the wrong one."
+      B: "Correct. Explicit stated vs calculated totals plus a conflict flag turn a silent error into a routed exception."
+      C: "Two runs can agree on the same wrong choice; agreement doesn't reveal the underlying conflict."
+      D: "A prompt instruction may help a little but gives code nothing to check, so silent errors still get through."
+    hint: "How can the disagreement become visible to your code?"
+
+  # ---------------------------------------------------------------- 4.5 batch processing
+  - id: Q-4.5-01
+    domain: D4
+    task_statements: ["4.5"]
+    topic: "When to use batches"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.5"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "Which of these workloads is the best fit for the Message Batches API?"
+    options:
+      - {key: A, text: "A chatbot answering customers in the mobile banking app."}
+      - {key: B, text: "A check that must pass before a developer can merge a pull request."}
+      - {key: C, text: "Summarising all of yesterday's call-centre transcripts for a report read the next morning."}
+      - {key: D, text: "Explaining a declined card payment to a customer on the phone."}
+    correct: [C]
+    explanation: "Batches suit large jobs where nobody is waiting: they cost about half as much but can take up to 24 hours with no latency guarantee."
+    option_explanations:
+      A: "A customer is waiting in real time; batch results could take hours, so this needs synchronous calls."
+      B: "A merge is blocked until the check finishes; the lack of a latency SLA makes batches unsuitable."
+      C: "Correct. An overnight report is latency-tolerant and high-volume, which is exactly what batches are for."
+      D: "A live phone call needs an answer in seconds, which batch processing can't promise."
+    hint: "Who, if anyone, is waiting for the answer?"
+
+  - id: Q-4.5-02
+    domain: D4
+    task_statements: ["4.5"]
+    topic: "custom_id and resubmission"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.5"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "A batch of 20,000 policy-document extractions finishes, and 300 results have errored. What is the correct way to handle this?"
+    options:
+      - {key: A, text: "Resubmit the entire batch of 20,000 so all results come from the same run."}
+      - {key: B, text: "Identify the 300 failures by custom_id, fix the cause if needed, and resubmit only those."}
+      - {key: C, text: "Match results to documents by their position in the results list, then resubmit the last 300."}
+      - {key: D, text: "Ignore the failures because 98.5% succeeded."}
+    correct: [B]
+    explanation: "custom_id correlates each result with its request, so you can resubmit exactly the failed items, adjusted if necessary."
+    option_explanations:
+      A: "Resubmitting everything doubles the cost and time to fix 1.5% of items."
+      B: "Correct. custom_id identifies the failed items, and partial resubmission fixes them efficiently."
+      C: "Results aren't guaranteed to be in request order, so position-based matching assigns results to the wrong documents."
+      D: "Silently dropping 300 policies leaves gaps the business may rely on; failures should be retried or routed."
+    hint: "How do you know which result belongs to which document?"
+
+  - id: Q-4.5-03
+    domain: D4
+    task_statements: ["4.5"]
+    topic: "Batch vs synchronous design"
+    type: multi_select
+    difficulty: certification
+    scenario: S5
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.5; scenario 5"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "A platform team wants to cut Claude costs in CI. They run (1) a review that blocks every pull request until it finishes and (2) a weekly scan of the whole repository that produces a tech-debt report. The weekly scan's agent also calls tools across several turns. Which TWO statements are correct? (Select 2)"
+    options:
+      - {key: A, text: "The blocking PR review should stay on synchronous calls because batches have no latency SLA."}
+      - {key: B, text: "The weekly scan can use batches if each request is restructured as a single-turn call, because multi-turn tool calling can't happen inside one batch request."}
+      - {key: C, text: "Both jobs should move to batches, since batches are always about 50% cheaper."}
+      - {key: D, text: "The weekly scan can run its multi-turn tool loop inside one batch request."}
+      - {key: E, text: "The PR review can use batches if the team accepts results within 24 hours."}
+    correct: [A, B]
+    select_count: 2
+    explanation: "Blocking work needs predictable latency, so it stays synchronous. The weekly scan is latency-tolerant, but each batch request is a single call, so a multi-turn tool loop must be restructured."
+    option_explanations:
+      A: "Correct. A merge blocked for hours is unacceptable, and batches give no latency guarantee."
+      B: "Correct. The scan can tolerate delay, but each batch request is one Messages call, so the tool loop must become single-turn steps."
+      C: "Cost isn't the only factor; moving the blocking review to batches would stall developers for up to a day."
+      D: "One batch request can't run your code between turns, so a tool-calling loop doesn't fit inside it."
+      E: "Waiting up to 24 hours before merging defeats the purpose of a pre-merge check."
+    hint: "Check each job against two constraints: who is waiting, and how many turns it needs."
+
+  # ---------------------------------------------------------------- 4.6 review architectures
+  - id: Q-4.6-01
+    domain: D4
+    task_statements: ["4.6"]
+    topic: "Self-review limits"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.6"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "Why is asking Claude to review code it just wrote, in the same conversation, a weak quality check?"
+    options:
+      - {key: A, text: "The model can't read code it has already generated."}
+      - {key: B, text: "It reviews with the same context and reasoning that produced the code, so it tends to confirm its own choices."}
+      - {key: C, text: "Reviews always need a different model family."}
+      - {key: D, text: "The conversation is too short for a review."}
+    correct: [B]
+    explanation: "Self-review keeps the original reasoning in context, so mistakes that seemed right the first time still seem right. An independent instance reviews without that bias."
+    option_explanations:
+      A: "The model can read its earlier output perfectly well; the issue is bias, not access."
+      B: "Correct. Shared context carries the same assumptions, which makes the model likely to approve its own mistakes."
+      C: "The exam's point is independence of context, not a different model family."
+      D: "Conversation length isn't the reason; a long conversation would make the shared-context bias stronger, not weaker."
+    hint: "What does the reviewer 'remember' when it's the same session?"
+
+  - id: Q-4.6-02
+    domain: D4
+    task_statements: ["4.6"]
+    topic: "Multi-pass review"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.6"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A bank's automated reviewer handles a 40-file change in a single prompt and misses issues in many files, including a renamed field that breaks another module. What structure fixes both problems?"
+    options:
+      - {key: A, text: "One larger prompt with all 40 files and an instruction to be thorough."}
+      - {key: B, text: "Per-file review passes for local issues, plus a separate integration pass for cross-file issues."}
+      - {key: C, text: "Review only the five largest files."}
+      - {key: D, text: "Ask the generating session to review each file again."}
+    correct: [B]
+    explanation: "Per-file passes avoid attention dilution, and an integration pass catches problems that only appear across files, such as a renamed field used elsewhere."
+    option_explanations:
+      A: "A bigger single prompt makes attention dilution worse, and 'be thorough' doesn't change that."
+      B: "Correct. Focused local passes plus a cross-file pass cover both the missed local issues and the integration break."
+      C: "Skipping files guarantees missed issues, including the renamed field if it's in a small file."
+      D: "The generating session shares the original reasoning, so it's a weak reviewer, and this doesn't address cross-file issues."
+    hint: "There are two kinds of misses: within files and between files."
+
+  - id: Q-4.6-03
+    domain: D4
+    task_statements: ["4.6"]
+    topic: "Independent review and verification"
+    type: multi_select
+    difficulty: certification
+    scenario: S5
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 4.6; scenario 5"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "An insurer's CI pipeline uses Claude Code to generate tests and then review the PR. Too many real defects slip through, and reviewers say low-quality findings waste their time. Which TWO changes best address these problems? (Select 2)"
+    options:
+      - {key: A, text: "Run the review in an independent session that sees the diff and requirements but not the generation conversation."}
+      - {key: B, text: "Add a verification pass that assigns confidence to each finding, posting high-confidence ones and queueing the rest for people."}
+      - {key: C, text: "Enable longer extended thinking in the generating session and let it review its own work."}
+      - {key: D, text: "Add 'review your work critically' to the end of the generation prompt."}
+      - {key: E, text: "Post every finding immediately so nothing is missed."}
+    correct: [A, B]
+    select_count: 2
+    explanation: "An independent reviewer catches more defects than self-review, and a confidence-scored verification pass keeps low-quality findings from wasting reviewers' time."
+    option_explanations:
+      A: "Correct. An independent session has no shared reasoning to defend, so it catches defects the generator missed."
+      B: "Correct. Per-finding confidence enables calibrated routing, so people see the reliable findings and can triage the rest."
+      C: "More thinking in the same session still starts from the generator's context; the exam treats it as weaker than an independent instance."
+      D: "A self-review instruction is the weakest option because it keeps the original reasoning in context."
+      E: "Posting everything increases the noise that is already wasting reviewers' time."
+    hint: "One change improves what's caught; the other improves what reaches people."

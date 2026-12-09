@@ -1,0 +1,483 @@
+# D3 Claude Code Configuration & Workflows – original practice questions (not official exam questions).
+questions:
+  # ---------------------------------------------------------------- 3.1 CLAUDE.md hierarchy
+  - id: Q-3.1-01
+    domain: D3
+    task_statements: ["3.1"]
+    topic: "CLAUDE.md levels"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.1"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "Your team wants coding standards that Claude Code applies for every developer who clones the repository. Where should the standards go?"
+    options:
+      - {key: A, text: "In ~/.claude/CLAUDE.md on the team lead's machine"}
+      - {key: B, text: "In CLAUDE.md at the repository root, committed to git"}
+      - {key: C, text: "In a skill at .claude/skills/standards/SKILL.md"}
+      - {key: D, text: "In README.md at the repository root"}
+    correct: [B]
+    explanation: "A project-level CLAUDE.md (repo root or .claude/CLAUDE.md) is committed to version control, so everyone who clones the repo gets it in every session."
+    option_explanations:
+      A: "~/.claude/CLAUDE.md is user-level. It applies only to that person and is not shared through version control."
+      B: "Correct. The project CLAUDE.md is versioned with the code and loaded for every team member's session."
+      C: "A skill loads on demand when invoked. Standards that must always apply belong in always-loaded CLAUDE.md."
+      D: "README.md is documentation for humans. Claude Code doesn't load it automatically as standing instructions."
+    hint: "Which file is both shared through git and loaded automatically?"
+
+  - id: Q-3.1-02
+    domain: D3
+    task_statements: ["3.1"]
+    topic: "Diagnosing with /memory"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.1"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "At a bank, Claude Code masks account numbers in log lines for one developer but not for another working in the same repository. What is the best first step to find out why?"
+    options:
+      - {key: A, text: "Run /memory in both sessions and compare which memory files are loaded."}
+      - {key: B, text: "Repeat the masking rule in capital letters in the project CLAUDE.md."}
+      - {key: C, text: "Run /compact in the second developer's session to refresh its context."}
+      - {key: D, text: "Reinstall Claude Code on the second developer's machine."}
+    correct: [A]
+    explanation: "Inconsistent behaviour across sessions usually means different memory files are loaded. /memory shows which files each session uses, so you can see, for example, that the rule lives only in one person's user-level file."
+    option_explanations:
+      A: "Correct. /memory reveals which CLAUDE.md files are in play, which directly explains why one session has the rule and the other doesn't."
+      B: "This guesses at the cause. If the rule is missing from the second session's files, louder wording in one file may not even be the file that's loaded."
+      C: "/compact summarises the conversation to save context. It doesn't add a memory file that was never loaded."
+      D: "Reinstalling doesn't change which instruction files exist. The difference is in configuration, not the installation."
+    hint: "Before fixing anything, find out what each session can actually see."
+
+  - id: Q-3.1-03
+    domain: D3
+    task_statements: ["3.1"]
+    topic: "Fixing hierarchy and modularity"
+    type: multi_select
+    difficulty: certification
+    scenario: S2
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.1; scenario 2"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "An insurer's development team uses Claude Code daily. New joiners don't get the team's error-handling conventions, which the tech lead keeps in her ~/.claude/CLAUDE.md. The project CLAUDE.md has also grown to 700 lines covering testing, API design and deployment, and nobody keeps it accurate. Which TWO changes should the team make? (Select 2)"
+    options:
+      - {key: A, text: "Move the error-handling conventions from the lead's user-level file into the project CLAUDE.md."}
+      - {key: B, text: "Split the project CLAUDE.md into topic files in .claude/rules/ and import shared standards where they apply."}
+      - {key: C, text: "Ask every new joiner to copy the lead's ~/.claude/CLAUDE.md into their own home folder."}
+      - {key: D, text: "Copy the full 700-line CLAUDE.md into every subdirectory so it is always nearby."}
+      - {key: E, text: "Turn all the standards into skills so they only load when someone invokes them."}
+    correct: [A, B]
+    select_count: 2
+    explanation: "Team conventions must be at project level to reach everyone, and a monolithic file is best split into focused .claude/rules/ topic files plus imports so it stays maintainable."
+    option_explanations:
+      A: "Correct. Project-level CLAUDE.md is version-controlled, so every clone, including new joiners, receives the conventions."
+      B: "Correct. Topic files in .claude/rules/ (testing.md, api-conventions.md, deployment.md) and imports keep instructions small and maintainable."
+      C: "Copies in user-level files aren't version-controlled. They drift and every future joiner has to remember to copy them."
+      D: "Duplicating the file in every folder multiplies the maintenance problem and the copies will diverge."
+      E: "Universal standards must apply in every session. Skills load on demand, so the standards would often be missing."
+    hint: "One problem is about who receives the rules; the other is about how the file is organised."
+    current_docs_note: "Current docs write imports as @path/to/file; the exam guide calls this the @import syntax."
+
+  # ---------------------------------------------------------------- 3.2 commands and skills
+  - id: Q-3.2-01
+    domain: D3
+    task_statements: ["3.2"]
+    topic: "Personal skill variants"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.2"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "Your team shares a /deploy-check skill in the repository. You want a version with extra output for yourself, without changing anything for teammates. What should you do?"
+    options:
+      - {key: A, text: "Edit .claude/skills/deploy-check/SKILL.md in the repo and commit the change."}
+      - {key: B, text: "Create ~/.claude/skills/deploy-check-verbose/SKILL.md with your changes."}
+      - {key: C, text: "Add your extra steps to the project CLAUDE.md under a 'deploy check' heading."}
+      - {key: D, text: "Create .claude/skills/deploy-check-verbose/SKILL.md in the repo and commit it."}
+    correct: [B]
+    explanation: "Personal variants belong in ~/.claude/skills/ with a different name. They're only on your machine, so teammates and the shared skill are untouched."
+    option_explanations:
+      A: "Committing a change to the shared skill changes it for the whole team, which is exactly what you wanted to avoid."
+      B: "Correct. A personal skill with a distinct name lives only in your home folder and leaves the team skill as it is."
+      C: "The project CLAUDE.md is shared and always loaded, so your extra steps would reach every teammate in every session."
+      D: "Anything committed under the repo's .claude/skills/ is shared with the team, so this adds your variant to everyone's list."
+    hint: "Which location is yours alone, and why would a new name help?"
+
+  - id: Q-3.2-02
+    domain: D3
+    task_statements: ["3.2"]
+    topic: "context: fork"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.2"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A bank's /map-dependencies skill reads dozens of files and prints long intermediate notes. After running it, the developer's main conversation is crowded and later answers lose detail. Which SKILL.md frontmatter change fixes this?"
+    options:
+      - {key: A, text: "Add allowed-tools: Read Grep Glob"}
+      - {key: B, text: "Add argument-hint: \"[module-path]\""}
+      - {key: C, text: "Add context: fork"}
+      - {key: D, text: "Remove the frontmatter and paste the skill into CLAUDE.md"}
+    correct: [C]
+    explanation: "context: fork runs the skill in an isolated sub-agent context. Its file reads and notes stay there, and only the result returns to the main conversation."
+    option_explanations:
+      A: "allowed-tools controls which tools the skill uses. The output would still land in the main conversation."
+      B: "argument-hint helps developers pass the right argument. It has no effect on where the skill's output goes."
+      C: "Correct. Forking isolates the verbose work in a sub-agent so the main conversation keeps its context."
+      D: "CLAUDE.md is loaded in every session, so this adds context cost everywhere and still runs the work in the main session."
+    hint: "Which option changes where the skill runs, not what it can do?"
+
+  - id: Q-3.2-03
+    domain: D3
+    task_statements: ["3.2"]
+    topic: "Configuring a team skill"
+    type: mcq
+    difficulty: certification
+    scenario: S2
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.2; scenario 2"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "An insurer's team wants a /generate-migration skill. It must reach every developer through the repository. Developers often invoke it without saying which table to migrate. It should only read code and write migration files, never run destructive commands. Which configuration best meets all three needs?"
+    options:
+      - {key: A, text: ".claude/skills/generate-migration/SKILL.md with argument-hint: \"[table-name]\" and allowed-tools limited to Read and Write"}
+      - {key: B, text: "~/.claude/skills/generate-migration/SKILL.md with argument-hint: \"[table-name]\" and allowed-tools limited to Read and Write"}
+      - {key: C, text: ".claude/skills/generate-migration/SKILL.md with only context: fork in the frontmatter"}
+      - {key: D, text: "A CLAUDE.md section saying 'always ask for the table name and never run destructive commands'"}
+    correct: [A]
+    explanation: "A project skill in .claude/skills/ is shared via git, argument-hint tells developers which parameter is required, and allowed-tools limits the skill to the tools it needs."
+    option_explanations:
+      A: "Correct. Project scope reaches the team, argument-hint addresses the missing table name, and allowed-tools limits it to reading and writing files."
+      B: "The frontmatter is right, but ~/.claude/skills/ is personal. Teammates would never receive the skill."
+      C: "Project scope is right, but context: fork only isolates output. It doesn't prompt for the table or limit tools."
+      D: "CLAUDE.md is always loaded and isn't a skill. A prose request is also weaker than configuring the skill itself."
+    hint: "Check each option against all three needs: sharing, the missing parameter and tool access."
+    current_docs_note: "Current docs describe allowed-tools as tools the skill may use without asking permission, and add a disallowed-tools key to remove tools. The exam frames allowed-tools as restricting tool access."
+
+  # ---------------------------------------------------------------- 3.3 path-specific rules
+  - id: Q-3.3-01
+    domain: D3
+    task_statements: ["3.3"]
+    topic: "paths frontmatter"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.3"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "A file .claude/rules/terraform.md starts with YAML frontmatter containing paths: [\"terraform/**/*\"]. What does this do?"
+    options:
+      - {key: A, text: "The rule loads only when Claude works with files under terraform/."}
+      - {key: B, text: "Claude is only allowed to edit files under terraform/."}
+      - {key: C, text: "The rule always loads, but takes priority for files under terraform/."}
+      - {key: D, text: "It tells Claude Code where to find the Terraform executable."}
+    correct: [A]
+    explanation: "The paths field holds glob patterns. A path-scoped rule loads into context only when Claude works with a matching file, which keeps unrelated work free of it."
+    option_explanations:
+      A: "Correct. The glob makes the rule conditional: it appears only for files that match terraform/**/*."
+      B: "Rule frontmatter scopes when instructions load. It doesn't restrict which files Claude may edit."
+      C: "Path-scoped rules are not loaded all the time. Staying out of context for other files is their whole point."
+      D: "paths matches the files the rule applies to. It has nothing to do with locating tools or binaries."
+    hint: "Think about when the rule's text enters Claude's context."
+
+  - id: Q-3.3-02
+    domain: D3
+    task_statements: ["3.3"]
+    topic: "Glob patterns"
+    type: debugging
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.3"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "An IT team's API rule (shown below) applies when Claude edits src/api/users.ts, but not when it edits src/api/v2/tickets.ts. What is the most likely cause?"
+    code: |
+      ---
+      paths:
+        - "src/api/*.ts"
+      ---
+      # API conventions
+      - Validate input before calling a service.
+    code_language: markdown
+    options:
+      - {key: A, text: "A single * doesn't cross folders; use src/api/**/*.ts to include subfolders."}
+      - {key: B, text: "Rules only load at session start, so Claude Code needs restarting."}
+      - {key: C, text: "paths must be a single string, not a list."}
+      - {key: D, text: "The rule file must be named after the folder, e.g. src-api.md."}
+    correct: [A]
+    explanation: "In glob patterns * matches within one folder level, while ** matches any number of folders. src/api/*.ts covers files directly in src/api/ only."
+    option_explanations:
+      A: "Correct. The pattern stops at one level. Adding ** makes the rule match .ts files in every subfolder of src/api/."
+      B: "Path-scoped rules load when matching files are touched during the session. Restarting wouldn't change what the glob matches."
+      C: "A YAML list of patterns is the normal form for paths and supports several globs per rule."
+      D: "Rule file names are just descriptive. Matching is decided by the paths patterns, not by the filename."
+    hint: "Compare how deep each file sits under src/api/."
+
+  - id: Q-3.3-03
+    domain: D3
+    task_statements: ["3.3"]
+    topic: "Rules vs subdirectory CLAUDE.md"
+    type: mcq
+    difficulty: certification
+    scenario: S4
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.3; scenario 4"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A bank's developer-productivity setup uses Claude to generate boilerplate in a repo with 25 services. Every service has *.handler.ts files that must follow the same handler conventions. Today each service folder has its own CLAUDE.md with a copy of those conventions, and the copies have drifted apart. What is the most maintainable fix?"
+    options:
+      - {key: A, text: "Create one .claude/rules/handlers.md with paths: [\"services/**/*.handler.ts\"] and delete the copies."}
+      - {key: B, text: "Keep the 25 subdirectory CLAUDE.md files and add a script that syncs them from a master copy."}
+      - {key: C, text: "Move the handler conventions into the root CLAUDE.md so they are always loaded."}
+      - {key: D, text: "Create a /handler-conventions skill that developers run before editing a handler."}
+    correct: [A]
+    explanation: "A glob-scoped rule applies the conventions to every matching file regardless of folder, from a single copy, and only loads when handler files are touched."
+    option_explanations:
+      A: "Correct. One rule with a glob covers all handler files in every service and removes the duplicated copies."
+      B: "Syncing keeps folder-bound copies alive. New services need new copies, and the sync becomes another thing to maintain."
+      C: "This removes duplication but loads handler rules for every task, adding irrelevant context to non-handler work."
+      D: "Skills load only when someone invokes them, so developers who forget get no conventions. It isn't automatic by path."
+    hint: "You want one copy that follows the file type into every folder automatically."
+
+  # ---------------------------------------------------------------- 3.4 plan mode vs direct execution
+  - id: Q-3.4-01
+    domain: D3
+    task_statements: ["3.4"]
+    topic: "Direct execution for small changes"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.4"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A developer needs to add one check to validate_transfer() so that negative amounts are rejected. The function and the expected behaviour are clear. Which approach fits best?"
+    options:
+      - {key: A, text: "Direct execution: ask Claude to add the check to that function."}
+      - {key: B, text: "Plan mode, because any change involving money needs a plan first."}
+      - {key: C, text: "Run the Explore subagent over the whole codebase before changing anything."}
+      - {key: D, text: "Plan mode, then compact the session before implementing."}
+    correct: [A]
+    explanation: "A single, well-scoped change with a clear location and expected result is the textbook case for direct execution."
+    option_explanations:
+      A: "Correct. The scope is one function and the behaviour is known, so planning would add nothing."
+      B: "The mode depends on scope and uncertainty, not on the business domain. This change is small and clear."
+      C: "Wide exploration is for unfamiliar or large tasks. Here the exact function is already known."
+      D: "This adds two extra steps to a one-line change. Plan mode is for large or multi-approach tasks."
+    hint: "How many files and how much uncertainty are involved?"
+
+  - id: Q-3.4-02
+    domain: D3
+    task_statements: ["3.4"]
+    topic: "Explore subagent"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.4"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "During a multi-phase refactor, the discovery phase fills the main conversation with hundreds of file reads. By the implementation phase, Claude starts forgetting earlier decisions. What should the developer do differently next time?"
+    options:
+      - {key: A, text: "Delegate the discovery phase to the Explore subagent so only a summary returns."}
+      - {key: B, text: "Paste every relevant file into the first message so nothing needs reading later."}
+      - {key: C, text: "Add 'keep your answers concise' to the project CLAUDE.md."}
+      - {key: D, text: "Do the discovery in direct execution mode instead of plan mode."}
+    correct: [A]
+    explanation: "The Explore subagent runs verbose discovery in its own context and returns a summary, so the main conversation keeps room for decisions and implementation."
+    option_explanations:
+      A: "Correct. Isolating discovery in a subagent prevents the main context from filling with raw file reads."
+      B: "Pasting everything up front fills the context even faster. The problem is volume in the main conversation."
+      C: "Shorter answers don't stop tool results from file reads piling up in the main context."
+      D: "The mode isn't the issue. Discovery in either mode still lands in the main conversation unless it is delegated."
+    hint: "Where should the noisy reading happen?"
+
+  - id: Q-3.4-03
+    domain: D3
+    task_statements: ["3.4"]
+    topic: "Combining plan mode and direct execution"
+    type: multi_select
+    difficulty: certification
+    scenario: S2
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.4; scenario 2"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "An insurer must replace its database access library in about 50 files. Two strategies are possible: switch everything at once, or add an adapter layer and migrate gradually. They need different test and rollout infrastructure. Which TWO steps describe the best approach? (Select 2)"
+    options:
+      - {key: A, text: "Use plan mode to explore dependencies and compare the two strategies before any edits."}
+      - {key: B, text: "After the plan is reviewed and approved, implement it with direct execution in batches."}
+      - {key: C, text: "Start with direct execution on one file and let the pattern for the rest emerge."}
+      - {key: D, text: "Give direct execution a detailed instruction for every file without exploring the code first."}
+      - {key: E, text: "Have Claude read all 50 files into the main conversation before deciding anything."}
+    correct: [A, B]
+    select_count: 2
+    explanation: "A large, multi-file change with competing strategies calls for plan mode first. Once the approach is agreed, direct execution implements it efficiently."
+    option_explanations:
+      A: "Correct. Plan mode lets Claude map dependencies and weigh both strategies safely, before committing to changes."
+      B: "Correct. Combining modes works well: plan the investigation, then execute the agreed plan directly."
+      C: "Letting the code reveal the design risks costly rework when a dependency appears after many files are changed."
+      D: "Detailed instructions written without exploration assume you already know the right structure and dependencies."
+      E: "Reading every file into the main context wastes it. Exploration should be planned and summarised, e.g. via Explore."
+    hint: "One step decides the approach; the other carries it out."
+
+  # ---------------------------------------------------------------- 3.5 iterative refinement
+  - id: Q-3.5-01
+    domain: D3
+    task_statements: ["3.5"]
+    topic: "Input/output examples"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.5"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "You asked Claude Code to 'normalise the hostnames' in an import script. Each attempt formats them a little differently. What is the most effective next step?"
+    options:
+      - {key: A, text: "Give 2–3 concrete examples of input hostnames and the exact expected output."}
+      - {key: B, text: "Rewrite the instruction as a longer paragraph describing every formatting rule."}
+      - {key: C, text: "Ask Claude to be more careful and consistent this time."}
+      - {key: D, text: "Ask Claude to restate the requirement in its own words before trying again."}
+    correct: [A]
+    explanation: "When prose is read inconsistently, a few concrete input/output pairs define the transformation precisely and remove the ambiguity."
+    option_explanations:
+      A: "Correct. Examples such as 'WEB01.corp.local' → 'web01' show exactly what you mean, so results converge."
+      B: "More prose often adds more room for interpretation. The inconsistency came from describing instead of showing."
+      C: "Asking for care doesn't tell Claude what the correct output is, so the guesses continue."
+      D: "A restatement may sound right yet still be ambiguous. It doesn't pin down the exact expected output."
+    hint: "Show, don't describe."
+
+  - id: Q-3.5-02
+    domain: D3
+    task_statements: ["3.5"]
+    topic: "Interacting vs independent issues"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.5"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "Three problems remain in a bank's fee calculator: (1) fees are rounded at the wrong step, (2) the daily balance check fails because it uses those fees, and (3) a log message has a typo. How should you give this feedback to Claude Code?"
+    options:
+      - {key: A, text: "Describe problems 1 and 2 together in one detailed message, and fix problem 3 separately."}
+      - {key: B, text: "Send all three problems one at a time, waiting for each fix before the next."}
+      - {key: C, text: "Put all three problems in one message so everything is fixed in a single pass."}
+      - {key: D, text: "Fix the typo first, since it is easiest, then tell Claude 'the rest is still broken'."}
+    correct: [A]
+    explanation: "Problems 1 and 2 interact, so the fix must consider both together. The typo is independent and is best handled on its own."
+    option_explanations:
+      A: "Correct. Interacting issues go in one detailed message; independent issues are handled one at a time."
+      B: "Fixing the rounding alone changes the balance check, so separate rounds may undo or conflict with each other."
+      C: "Bundling the unrelated typo with the interacting bugs adds noise and makes each change harder to verify."
+      D: "'The rest is still broken' is vague feedback. Claude needs the specific, linked problems described together."
+    hint: "Which problems affect each other?"
+
+  - id: Q-3.5-03
+    domain: D3
+    task_statements: ["3.5"]
+    topic: "Interview pattern"
+    type: mcq
+    difficulty: certification
+    scenario: S4
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.5; scenario 4"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "An insurer's engineer asks Claude Code to add a cache in front of a slow policy-lookup service. Caching is new to her. Two earlier attempts worked in tests but missed what happens when a policy changes and what to do when the service is down. What should she do next?"
+    options:
+      - {key: A, text: "Ask Claude to interview her first, asking the questions it needs answered before it implements the cache."}
+      - {key: B, text: "Ask Claude to implement the cache again, then review its own code in the same session."}
+      - {key: C, text: "Tell Claude to 'consider all edge cases carefully' and regenerate the cache."}
+      - {key: D, text: "Ship the current version and fix stale-data and outage problems as users report them."}
+    correct: [A]
+    explanation: "In an unfamiliar domain the interview pattern surfaces design decisions, such as invalidation and failure modes, that the developer didn't anticipate, before any code is written."
+    option_explanations:
+      A: "Correct. Claude's questions bring up invalidation and outage behaviour so she can decide them before implementation."
+      B: "Self-review in the same session tends to confirm the original design, and the missing requirements still aren't decided."
+      C: "A general warning doesn't give Claude the decisions it needs. Only she can say how stale data should be handled."
+      D: "This pushes known design gaps onto users. The considerations can be surfaced cheaply before implementing."
+    hint: "She doesn't yet know which questions to answer. Who can help her find them?"
+
+  # ---------------------------------------------------------------- 3.6 CI/CD
+  - id: Q-3.6-01
+    domain: D3
+    task_statements: ["3.6"]
+    topic: "Non-interactive mode"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.6"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "A scheduled job runs Claude Code with no human present. Which flag makes Claude Code process the prompt, print the result and exit?"
+    options:
+      - {key: A, text: "-p (or --print)"}
+      - {key: B, text: "--continue"}
+      - {key: C, text: "--verbose"}
+      - {key: D, text: "--output-format json on its own"}
+    correct: [A]
+    explanation: "-p / --print runs Claude Code in non-interactive mode, which is what automated jobs need so they don't wait for input."
+    option_explanations:
+      A: "Correct. -p makes the run non-interactive: it prints the result to stdout and exits."
+      B: "--continue resumes the most recent conversation. It doesn't make a run non-interactive by itself."
+      C: "--verbose changes how much detail is shown. It doesn't stop Claude Code from waiting for input."
+      D: "--output-format sets the output format of a -p run. Without -p it doesn't switch to non-interactive mode."
+    hint: "Think of the flag whose long name describes printing the answer."
+
+  - id: Q-3.6-02
+    domain: D3
+    task_statements: ["3.6"]
+    topic: "Context for CI test generation"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.6"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "An insurer's nightly CI job uses Claude Code to suggest new tests. It keeps proposing tests that already exist and uses fixtures the project doesn't have. What is the best fix?"
+    options:
+      - {key: A, text: "Document testing standards and available fixtures in CLAUDE.md, and include the existing test files in context."}
+      - {key: B, text: "Have the same session review its suggested tests and delete duplicates."}
+      - {key: C, text: "Filter the output afterwards with a script that removes tests whose names match existing ones."}
+      - {key: D, text: "Run the job less often so fewer duplicate suggestions are produced."}
+    correct: [A]
+    explanation: "CLAUDE.md gives CI runs project context such as testing standards and fixtures, and providing existing tests lets Claude skip scenarios already covered."
+    option_explanations:
+      A: "Correct. Both causes are missing context: CLAUDE.md supplies standards and fixtures, existing tests show what's covered."
+      B: "Self-review in the same session doesn't add the missing information about fixtures or existing coverage."
+      C: "Name matching misses duplicates with different names and does nothing about the invented fixtures."
+      D: "Running less often hides the symptom. Each run would still suggest duplicates and wrong fixtures."
+    hint: "What information is the CI run missing?"
+
+  - id: Q-3.6-03
+    domain: D3
+    task_statements: ["3.6"]
+    topic: "Reliable CI review comments"
+    type: multi_select
+    difficulty: certification
+    scenario: S5
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 3.6; scenario 5"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A bank runs claude -p on every push to review pull requests. Two problems: the same comments are posted again after each new commit, and the script that posts inline comments often fails to parse the free-text output. Which TWO changes fix these problems? (Select 2)"
+    options:
+      - {key: A, text: "Include the prior review findings and ask Claude to report only new or still-unaddressed issues."}
+      - {key: B, text: "Use --output-format json with a --json-schema that defines file, line, severity and issue."}
+      - {key: C, text: "Have the session that generated the code also review it, so it knows what changed."}
+      - {key: D, text: "Add 'be concise and don't repeat yourself' to the review prompt."}
+      - {key: E, text: "Drop -p so a developer can confirm each comment before it is posted."}
+    correct: [A, B]
+    select_count: 2
+    explanation: "Prior findings in context stop duplicate comments on re-runs, and schema-shaped JSON output gives the posting script reliable fields to parse."
+    option_explanations:
+      A: "Correct. With earlier findings in context, Claude can skip issues already reported and flag only new or unresolved ones."
+      B: "Correct. --output-format json with --json-schema produces machine-parseable findings that map cleanly to inline comments."
+      C: "The generating session keeps its own reasoning and reviews less effectively. It doesn't solve duplicates or parsing."
+      D: "'Don't repeat yourself' can't work without the earlier findings in context, and it doesn't make output parseable."
+      E: "Without -p the CI job waits for interactive input and hangs; there is nobody in the pipeline to confirm comments."
+    hint: "One fix is about what Claude knows; the other is about the shape of its output."
+    current_docs_note: "Current docs return the schema-shaped result in the structured_output field of the JSON response."

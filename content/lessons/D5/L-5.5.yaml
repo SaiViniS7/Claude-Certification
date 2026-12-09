@@ -1,0 +1,216 @@
+id: L-5.5
+domain: D5
+task_statements: ["5.5"]
+order: 23
+title: "Human review workflows and calibrated confidence"
+level: advanced
+est_minutes: 30
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 5.5 and exercise 3"
+last_reviewed: 2026-12-09
+prerequisites: []
+
+objectives:
+  - "Explain why a high aggregate accuracy can hide weak document types or fields."
+  - "Measure accuracy by document type and field before reducing human review."
+  - "Calibrate field-level confidence thresholds on a labelled validation set."
+  - "Use stratified random sampling of high-confidence outputs to keep measuring error rates."
+  - "Route low-confidence or contradictory extractions to human reviewers first."
+
+simple_explanation: |
+  An extraction system reports **97% accuracy**. Can you stop human review? Not yet.
+
+  **Aggregate numbers hide weak spots.** 97% overall can mean 99.5% on typed invoices and 70% on
+  handwritten forms. Or 99% on names and 80% on dates. If the weak segment is small, it barely
+  moves the average, but every error in it still reaches downstream systems.
+
+  So the steps are:
+
+  1. **Segment the accuracy.** Measure it per document type and per field on labelled data.
+     Only automate segments that are good enough on their own.
+  2. **Calibrate confidence.** Have the model output a **confidence score per field**. On its own
+     that number isn't trustworthy. Compare it with a **labelled validation set** (documents
+     where you know the right answer). Then pick, per field, the score above which the observed
+     accuracy meets your target. That is your review threshold.
+  3. **Route.** Fields below their threshold, or documents with contradictory source data, go to
+     humans. Reviewers spend their limited time where errors are likely.
+  4. **Keep sampling.** Take a **stratified random sample** of the high-confidence outputs you
+     auto-accept: a few from each document type, every week. This measures the real error rate
+     and catches new error patterns, such as a new form layout.
+
+why_it_matters: |
+  Removing human review is the moment an extraction system starts making unchecked decisions:
+  paying claims, opening accounts, posting to ledgers. If the decision rests on an average that
+  hides a weak segment, or on uncalibrated confidence, errors flow straight through. The exam
+  tests whether you can reduce review safely and keep checking after you do.
+
+how_claude_uses_it: |
+  Claude can return a confidence value per field alongside each extracted value, and flag
+  conflicts it sees in the source, such as two different totals. Those numbers become useful only
+  after you calibrate them against labelled examples. They are an input to your routing logic, not
+  a guarantee. Your code, not the model, decides what gets reviewed.
+
+key_concepts:
+  - term: "Aggregate accuracy masking"
+    definition: "A high overall accuracy hiding poor accuracy on specific document types or fields."
+  - term: "Field-level confidence"
+    definition: "A confidence score the model gives for each extracted field, used to route review."
+  - term: "Calibration"
+    definition: "Comparing confidence scores with outcomes on a labelled validation set to choose thresholds that match real accuracy."
+  - term: "Stratified random sampling"
+    definition: "Sampling randomly within each segment (e.g. document type) so every segment is checked, including small ones."
+
+business_scenario:
+  industry: insurance
+  title: "Claims intake at 97% accuracy"
+  text: |
+    An insurer extracted data from claim documents: typed claim forms, repair estimates, medical
+    invoices and handwritten witness statements. Accuracy was 97% overall, and the operations team
+    wanted to stop reviewing anything with confidence above 0.9. A per-segment analysis on 2,000
+    labelled documents showed handwritten statements at 81% and 'date of loss' at 88% across all
+    types. The team auto-accepted only typed forms and invoices, set per-field thresholds from the
+    validation set, routed conflicting totals to adjusters, and sampled 25 auto-accepted documents
+    per type each week. Two months later the sample caught a new repair-estimate layout breaking
+    the 'labour cost' field.
+
+diagram:
+  kind: graphviz
+  caption: "Calibrate on labelled data, route by field confidence and conflicts, and keep sampling what is auto-accepted."
+  source: |
+    digraph G {
+      rankdir=LR;
+      labelled [label="Labelled\nvalidation set"];
+      seg      [label="Accuracy by\ndoc type + field"];
+      thr      [label="Per-field\nthresholds"];
+      extract  [label="New extraction\n+ field confidence"];
+      route    [label="Below threshold\nor conflict?"];
+      human    [label="Human review"];
+      auto     [label="Auto-accept"];
+      sample   [label="Stratified random\nsample per doc type"];
+      labelled -> seg -> thr;
+      thr -> route;
+      extract -> route;
+      route -> human [label="yes"];
+      route -> auto [label="no"];
+      auto -> sample;
+      sample -> seg [label="error rates"];
+    }
+
+implementation: |
+  1. **Build a labelled validation set** that covers every document type, including the rare ones.
+  2. **Add field-level confidence** (and a conflict flag) to the extraction schema.
+  3. **Measure accuracy per document type and per field.** Mark segments that miss the target as
+     'always review'.
+  4. **Choose thresholds per field** from the validation set: the lowest confidence at which
+     observed accuracy still meets the target, with enough samples to trust it.
+  5. **Route:** any field below its threshold, any conflict flag, or any 'always review' segment
+     goes to a human queue, ordered by risk.
+  6. **Sample the auto-accepted stream** randomly within each document type, have humans label it,
+     and feed the results back into the accuracy table and thresholds.
+
+code:
+  language: python
+  caption: "Per-segment accuracy, threshold calibration, routing and stratified sampling (illustrative)."
+  runnable: false
+  source: |
+    import random
+    from collections import defaultdict
+
+    # Each labelled row: {"doc_type", "field", "confidence", "correct": bool}
+
+    def accuracy_by_segment(rows):
+        totals = defaultdict(lambda: [0, 0])                 # (doc_type, field) -> [correct, n]
+        for r in rows:
+            key = (r["doc_type"], r["field"])
+            totals[key][0] += r["correct"]
+            totals[key][1] += 1
+        return {k: c / n for k, (c, n) in totals.items()}
+
+    def calibrate_threshold(rows, field, target=0.98, min_n=50):
+        """Lowest confidence at which observed accuracy of everything above it meets the target."""
+        scored = sorted((r for r in rows if r["field"] == field),
+                        key=lambda r: r["confidence"], reverse=True)
+        best, correct = None, 0
+        for i, r in enumerate(scored, start=1):
+            correct += r["correct"]
+            if i >= min_n and correct / i >= target:
+                best = r["confidence"]
+        return best                                          # None = always send to review
+
+    def needs_review(extraction, thresholds, always_review_types):
+        if extraction["doc_type"] in always_review_types or extraction.get("conflict_detected"):
+            return True
+        for field, value in extraction["fields"].items():
+            t = thresholds.get(field)
+            if t is None or value["confidence"] < t:
+                return True
+        return False
+
+    def stratified_sample(auto_accepted, per_type=25, seed=None):
+        rng = random.Random(seed)
+        by_type = defaultdict(list)
+        for e in auto_accepted:
+            by_type[e["doc_type"]].append(e)
+        return [e for items in by_type.values()
+                for e in rng.sample(items, min(per_type, len(items)))]
+
+common_mistakes:
+  - mistake: "Using the overall accuracy as the go/no-go metric for removing review."
+    fix: "Check accuracy per document type and per field; automate only the segments that meet the target."
+  - mistake: "Trusting the model's raw confidence (e.g. 'anything above 0.9 is fine')."
+    fix: "Calibrate thresholds per field against a labelled validation set."
+  - mistake: "Never checking high-confidence outputs again once they are auto-accepted."
+    fix: "Run ongoing stratified random sampling of auto-accepted outputs to measure error rates and catch new patterns."
+  - mistake: "Sampling the auto-accepted stream purely at random."
+    fix: "Stratify by document type so small segments are sampled too, not swamped by the common ones."
+
+exam_tips:
+  - "'97% overall accuracy' in a stem is a hint that the average hides a weak segment. The answer analyses by document type and field."
+  - "Raw self-reported confidence is a distractor; 'calibrated against a labelled validation set' is the right phrase."
+  - "Ongoing checks of auto-accepted output use stratified random sampling, not 'review only low confidence'."
+  - "Contradictory or ambiguous source documents should go to humans even if confidence looks high."
+
+interview_questions:
+  - q: "Our extraction pipeline is 97% accurate. Can we drop human review?"
+    a: "Not on that number alone. I'd measure accuracy per document type and per field on a labelled set, because the average can hide a weak segment. Then I'd calibrate per-field confidence thresholds on that set, auto-accept only what clears them, route low-confidence and conflicting cases to humans, and keep stratified random sampling on the auto-accepted stream."
+  - q: "Why stratify the sample of auto-accepted extractions?"
+    a: "Pure random sampling mostly picks the common document types, so a rare type can have a high error rate that never shows up. Sampling within each type gives every segment enough checks to measure its error rate and to spot new failure patterns early."
+
+lab:
+  title: "Route extractions by calibrated field confidence"
+  exercise: EX3
+  goal: "Calibrate per-field thresholds on labelled data, route extractions, and measure accuracy by segment."
+  steps:
+    - "Extend your extraction schema so each field returns a value and a confidence between 0 and 1, plus a conflict_detected boolean."
+    - "Run the extractor on a labelled set of at least 100 documents across 3 or more document types and record per-field correctness."
+    - "Compute accuracy by document type and field with accuracy_by_segment and note any segment below target."
+    - "Use calibrate_threshold to choose a threshold per field, and route new extractions with needs_review."
+    - "Draw a stratified sample of auto-accepted documents, label it, and compare its error rate with the validation set."
+  self_check:
+    - "Can you name the weakest document type and field, and is it excluded from auto-accept?"
+    - "Were thresholds chosen from labelled outcomes rather than picked by hand?"
+    - "Does every document type appear in the weekly sample, including the rare ones?"
+  expected_result: "A routing report showing per-segment accuracy, per-field thresholds, the share of documents sent to review, and a sampled error rate for the auto-accepted stream close to the target."
+
+reteach:
+  analogy: |
+    A school reports a 95% pass rate, but one class passes only 60% of the time. Parents of that
+    class deserve to know. And a teacher saying "I'm sure they'll pass" isn't evidence. You check
+    each class separately, compare teachers' predictions with real results, and keep spot-checking
+    every class, not just the big ones.
+  industry_example:
+    industry: banking
+    title: "Loan-document extraction"
+    text: |
+      A bank extracted income and employer details from payslips, tax returns and bank statements
+      for loan applications. Overall accuracy was 96%, but tax returns from self-employed
+      applicants were at 79% on 'net income'. The bank kept that segment under full review,
+      calibrated thresholds for the other fields on 1,500 labelled files, sent applications with
+      mismatched income across documents to underwriters, and sampled 20 auto-accepted files per
+      document type every week.
+  contrast:
+    tempting: "Overall accuracy is 97% and the model says it is 90%+ confident, so stop reviewing those outputs."
+    correct: "Verify accuracy per segment, calibrate per-field thresholds on labelled data, route the rest to humans, and keep stratified sampling."
+    why: "Averages hide weak segments and raw confidence isn't calibrated; only segment-level evidence justifies less review."
+
+knowledge_check: ["Q-5.5-01", "Q-5.5-02", "Q-5.5-03"]

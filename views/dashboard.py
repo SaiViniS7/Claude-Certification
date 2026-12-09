@@ -7,7 +7,7 @@ from html import escape
 
 import streamlit as st
 
-from core import config, content, db, progress
+from core import config, content, db, learning, progress
 from core.mastery import mastery_map
 from core.readiness import compute_readiness
 from core.syllabus import load_syllabus
@@ -205,13 +205,17 @@ with mid, st.container(border=True):
 
 with right, st.container(border=True):
     html('<div class="ca-stat-label">Suggested next step</div>')
-    if not profile.get("exam_date"):
-        st.markdown("Set your **exam date** and **daily goal** so the countdown and streak work for you.")
-        st.page_link("views/settings.py", label="Open Settings", icon=":material/settings:")
+    bank = content.load_bank()
+    nxt_id = learning.next_lesson([l.id for l in bank.official_lessons()], completed)
+    if nxt_id:
+        nxt = bank.lessons[nxt_id]
+        st.markdown(f"**{'Start' if not completed else 'Continue'} with {nxt.id}:** {nxt.title}")
+        st.caption(f"{nxt.est_minutes} min · task statement {nxt.primary_task_statement}")
+        st.page_link("views/learning_path.py", label="Open the Learning Path", icon=":material/school:", query_params={"lesson": nxt_id})
     else:
-        st.markdown(
-            "Read the **official blueprint** below: 5 domains, 30 task statements and the 6 scenarios the exam draws from."
-        )
+        st.markdown("All official lessons are complete. Keep your mastery fresh with practice.")
+    if not profile.get("exam_date"):
+        st.caption("Tip: set your exam date in Settings to see a countdown.")
 
 # ------------------------------------------------------------------ official blueprint
 st.write("")

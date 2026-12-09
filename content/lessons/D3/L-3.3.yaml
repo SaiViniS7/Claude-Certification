@@ -1,0 +1,191 @@
+id: L-3.3
+domain: D3
+task_statements: ["3.3"]
+order: 27
+title: "Path-specific rules: load conventions only for matching files"
+level: intermediate
+est_minutes: 25
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 3.3; Claude Code docs: memory → path-specific rules (code.claude.com/docs/en/memory)"
+last_reviewed: 2026-12-09
+prerequisites: ["L-3.1"]
+
+objectives:
+  - "Write a .claude/rules/ file with a YAML paths field of glob patterns."
+  - "Explain how path-scoped rules cut irrelevant context and token use."
+  - "Choose glob rules over subdirectory CLAUDE.md files for conventions spread across many folders."
+
+simple_explanation: |
+  Some conventions only matter for certain files. Terraform rules matter when Claude touches
+  Terraform. Test conventions matter when Claude touches tests. Loading all of them all the time
+  wastes context and adds noise.
+
+  **Path-specific rules** fix this. A rule file in `.claude/rules/` can start with **YAML
+  frontmatter** that has a `paths` field. The field holds **glob patterns** – wildcards that match
+  file paths:
+
+  - `**` means "any number of folders", `*` means "any characters in a name".
+  - `terraform/**/*` matches every file under `terraform/`.
+  - `**/*.test.tsx` matches every `.test.tsx` file, **in any folder**.
+
+  The rule loads **only when Claude works with a matching file**. Edit `Button.test.tsx` and the
+  testing rule appears; edit a Terraform file and only the Terraform rule appears.
+
+  **Why not a CLAUDE.md in each folder?** A directory-level CLAUDE.md is tied to *one folder*. Test
+  files usually sit next to the code they test, in dozens of folders. You'd need dozens of copies of
+  the same rule, and they'd drift. One rule with `paths: ["**/*.test.tsx"]` covers every test file
+  wherever it lives.
+
+  Rule files *without* a `paths` field behave like always-on project instructions.
+
+why_it_matters: |
+  Large codebases mix many conventions: API handlers, infrastructure code, tests, migrations. If
+  everything is in one always-loaded file, Claude carries hundreds of irrelevant lines on every task
+  and may apply the wrong convention. Path-scoped rules give the right guidance at the right moment,
+  use fewer tokens, and keep one source of truth for file types spread across the repo.
+
+how_claude_uses_it: |
+  Claude Code reads the frontmatter of each rule file. Rules without paths load with the project
+  instructions. Rules with paths stay out of context until Claude works with a file whose path
+  matches one of the patterns; then the rule's text is added, so Claude applies it to that file.
+
+key_concepts:
+  - term: "Path-specific rule"
+    definition: "A .claude/rules/ file whose YAML frontmatter has a paths field, so it loads only for matching files."
+  - term: "Glob pattern"
+    definition: "A wildcard path pattern. ** matches any folders, * matches any characters, e.g. **/*.test.tsx."
+  - term: "Conditional loading"
+    definition: "Adding a rule to context only when relevant files are touched, which saves tokens and reduces noise."
+  - term: "Directory-bound CLAUDE.md"
+    definition: "A subdirectory CLAUDE.md applies to one folder tree, so it can't easily cover files of one type spread everywhere."
+
+business_scenario:
+  industry: insurance
+  title: "Claims platform tests scattered across 70 folders"
+  text: |
+    An insurer's claims platform keeps tests next to the code: claims/intake/Form.test.tsx,
+    payments/Payout.test.tsx and so on, across about 70 folders. The team wanted every test to use
+    the shared claim fixtures and never call the real policy API. Their first idea was a CLAUDE.md
+    in each folder with a copy of the testing rules. Within a month the copies differed. They
+    replaced them with one file, .claude/rules/testing.md, with paths: ["**/*.test.tsx",
+    "**/*.test.ts"]. They added .claude/rules/terraform.md with paths: ["terraform/**/*"] for
+    infrastructure rules. Now the testing rule appears whenever Claude edits any test, and the
+    Terraform rule never clutters frontend work.
+
+diagram:
+  kind: graphviz
+  caption: "A glob rule reaches matching files in every folder; a subdirectory CLAUDE.md reaches one folder."
+  source: |
+    digraph G {
+      rankdir=LR;
+      rule [label=".claude/rules/testing.md\npaths: **/*.test.tsx"];
+      t1   [label="claims/intake/Form.test.tsx"];
+      t2   [label="payments/Payout.test.tsx"];
+      t3   [label="policy/Quote.test.tsx"];
+      sub  [label="claims/CLAUDE.md"];
+      c1   [label="claims/** only"];
+      rule -> t1;
+      rule -> t2;
+      rule -> t3;
+      sub -> c1;
+    }
+
+implementation: |
+  1. **List conventions by file type, not folder.** Tests, migrations, Terraform, API handlers.
+  2. **Create one rule file per topic** in `.claude/rules/` (e.g. `testing.md`, `terraform.md`).
+  3. **Add frontmatter** with a `paths` list of globs, e.g. `"**/*.test.tsx"` or `"terraform/**/*"`.
+  4. **Write short, concrete rules** in the body (the frontmatter is removed before loading).
+  5. **Remove duplicates** from subdirectory CLAUDE.md files and from the root CLAUDE.md.
+  6. **Test it:** ask Claude to edit a matching file and a non-matching file, and check which
+     conventions it applies in each case.
+
+code:
+  language: markdown
+  caption: "Two path-scoped rule files in .claude/rules/ (illustrative)."
+  runnable: false
+  source: |
+    ---
+    paths:
+      - "**/*.test.tsx"
+      - "**/*.test.ts"
+    ---
+    <!-- File: .claude/rules/testing.md -->
+    # Testing conventions
+    - Use the shared fixtures in test/fixtures/claims.ts. Don't build claim objects by hand.
+    - Never call the real policy API. Mock it with mockPolicyApi().
+    - One behaviour per test. Name tests "does X when Y".
+
+    ---
+    paths:
+      - "terraform/**/*"
+    ---
+    <!-- File: .claude/rules/terraform.md -->
+    # Terraform conventions
+    - Every resource has owner and cost-centre tags.
+    - No hard-coded account IDs; use variables.
+
+common_mistakes:
+  - mistake: "Using a CLAUDE.md in each subdirectory for a convention that applies to one file type everywhere."
+    fix: "Use one .claude/rules/ file with a glob such as **/*.test.tsx. It matches files in any folder."
+  - mistake: "Putting every convention in the root CLAUDE.md under headings and hoping Claude picks the right section."
+    fix: "Move area-specific conventions into path-scoped rules so only the relevant one loads."
+  - mistake: "Writing a narrow glob like src/*.test.tsx and expecting it to match nested folders."
+    fix: "Use ** to cross folders: src/**/*.test.tsx or **/*.test.tsx."
+
+exam_tips:
+  - "'Test files spread throughout the codebase' or 'conventions by file type regardless of location' → .claude/rules/ with a glob in paths."
+  - "A subdirectory CLAUDE.md is the classic distractor: it is bound to one folder tree."
+  - "Skills are the other distractor: they load on demand when invoked, not automatically by file path."
+  - "'Reduce irrelevant context / token usage' is a stated benefit of path-scoped rules."
+
+current_docs_note: |
+  Current Claude Code docs say a path-scoped rule loads when Claude reads, writes or edits a matching
+  file (the exam guide says "when editing matching files" – same idea). `paths` is the only
+  frontmatter field Claude Code reads in a rule file; rules without `paths` load at launch like
+  `.claude/CLAUDE.md`. Patterns are relative to the project folder that contains `.claude/`, and
+  brace expansion such as `src/**/*.{ts,tsx}` is supported.
+
+interview_questions:
+  - q: "Your tests live next to the code in dozens of folders. How do you give Claude one set of test conventions?"
+    a: "I'd create .claude/rules/testing.md with a paths field such as **/*.test.tsx. The rule loads whenever Claude works with any matching file, in any folder, and there's one copy to maintain instead of a CLAUDE.md per folder."
+  - q: "Why are path-scoped rules better than a single big CLAUDE.md for area-specific conventions?"
+    a: "They load only when relevant files are touched, so Claude isn't carrying Terraform rules while editing React code. That saves tokens, reduces the chance of applying the wrong convention, and keeps each topic in its own small file."
+
+lab:
+  title: "Scope conventions with glob rules"
+  exercise: EX2
+  goal: "Create path-scoped rules for API code and tests and confirm they load only for matching files."
+  steps:
+    - "Create .claude/rules/api.md with paths: [\"src/api/**/*\"] and two API conventions."
+    - "Create .claude/rules/testing.md with paths: [\"**/*.test.*\"] and two testing conventions."
+    - "Start a session and ask Claude to add a function to a file outside src/api/ that isn't a test. Check it doesn't apply API or test rules."
+    - "Ask Claude to add an endpoint under src/api/. Check the API conventions are followed."
+    - "Ask Claude to add a test in two different folders. Check both follow the testing conventions."
+    - "Delete any subdirectory CLAUDE.md that duplicated these rules."
+  self_check:
+    - "Which glob would match test files in any folder? Why doesn't src/*.test.ts?"
+    - "What happens to the testing rule when Claude only edits a README?"
+    - "Why is one glob rule easier to maintain than CLAUDE.md copies in each folder?"
+  expected_result: "API conventions appear only for src/api/ work, testing conventions appear for test files in every folder, and unrelated edits get neither."
+
+reteach:
+  analogy: |
+    Think of safety signs. You could tape a "wear goggles" sign in every room of a factory, and
+    hope nobody forgets a room. Or you could attach the instruction to the machines that need it:
+    wherever a grinder is, the sign comes with it. A glob rule attaches the convention to the file
+    type, wherever that file lives.
+  industry_example:
+    industry: enterprise_it
+    title: "Database migrations in a monorepo"
+    text: |
+      An IT department's monorepo has migration files in many services: hr/db/migrations/,
+      assets/db/migrations/, tickets/db/migrations/. Each migration must be reversible and avoid
+      locking large tables. Instead of a CLAUDE.md in every service, the team wrote
+      .claude/rules/migrations.md with paths: ["**/db/migrations/**/*"]. The rule loads for every
+      migration file in any service and stays out of context for everything else.
+  contrast:
+    tempting: "Put a CLAUDE.md with the test conventions in every folder that contains tests."
+    correct: "Write one .claude/rules/ file with paths: [\"**/*.test.tsx\"]."
+    why: "CLAUDE.md files are bound to a folder; a glob rule matches the file type everywhere from one copy."
+
+knowledge_check: ["Q-3.3-01", "Q-3.3-02", "Q-3.3-03"]

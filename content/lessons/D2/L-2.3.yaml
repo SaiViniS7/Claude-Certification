@@ -1,0 +1,212 @@
+id: L-2.3
+domain: D2
+task_statements: ["2.3"]
+order: 9
+title: "Tool distribution across agents and tool_choice"
+level: intermediate
+est_minutes: 30
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 2.3; Anthropic tool use docs (define tools: https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools); Agent SDK Python reference (https://code.claude.com/docs/en/agent-sdk/python)"
+last_reviewed: 2026-12-09
+prerequisites: ["L-2.1"]
+
+objectives:
+  - "Explain why giving one agent too many tools (e.g. 18 instead of 4–5) makes tool selection less reliable."
+  - "Scope each subagent's tools to its role, with a few cross-role tools only for frequent needs."
+  - "Replace generic tools with constrained ones (e.g. load_document instead of fetch_url)."
+  - "Choose between tool_choice auto, any and a forced named tool."
+
+simple_explanation: |
+  Every tool you give an agent is one more option it must consider on every step. With 4–5 tools that
+  fit its job, choosing is easy. With 18, the descriptions start to overlap, the agent hesitates, and it
+  picks the wrong tool more often. More tools means **more decision complexity**, not more capability.
+
+  Agents also **misuse tools outside their speciality**. Give a synthesis agent a web search tool and
+  it will start searching instead of synthesising. So:
+
+  - **Scope tools per role.** The search agent gets search tools. The synthesis agent gets the tools
+    for combining findings.
+  - **Add a limited cross-role tool for a frequent need.** If synthesis often needs a quick fact check,
+    give it a narrow `verify_fact` tool. Send complex cases back through the coordinator.
+  - **Constrain generic tools.** `fetch_url` can fetch anything. `load_document`, which only accepts
+    URLs from approved document stores, does the job with less room for misuse.
+
+  **tool_choice** controls whether and which tool Claude must call on a request:
+
+  - `{"type": "auto"}` – Claude decides; it may answer in text with no tool call.
+  - `{"type": "any"}` – Claude must call a tool, but it chooses which one.
+  - `{"type": "tool", "name": "extract_metadata"}` – Claude must call that exact tool.
+
+  A common exam pattern: force `extract_metadata` on the first request so it always runs first, then
+  continue the later steps in follow-up turns with `auto`.
+
+why_it_matters: |
+  Tool sprawl is one of the most common reasons multi-agent systems behave badly: wrong tools, wasted
+  calls and agents wandering out of their lane. Scoping tools fixes reliability and makes each agent
+  easier to test. tool_choice gives you control over the cases where a tool call must happen, such as
+  structured extraction or a mandatory first step.
+
+how_claude_uses_it: |
+  Claude sees every tool definition you pass on each request and chooses among them. Fewer, sharper
+  tools mean a simpler choice. tool_choice changes what Claude is allowed to do on that request: with
+  auto it can reply in plain text, with any it must emit a tool_use block, and with a forced tool it
+  must call the one you named.
+
+key_concepts:
+  - term: "Scoped tool access"
+    definition: "Each agent gets only the tools its role needs, plus a few narrow cross-role tools for frequent needs."
+  - term: "Cross-role tool"
+    definition: "A limited tool outside an agent's main role (e.g. verify_fact for synthesis) for a high-frequency, simple need."
+  - term: "Constrained tool"
+    definition: "A narrow replacement for a generic tool that validates its inputs, e.g. load_document instead of fetch_url."
+  - term: "tool_choice: auto"
+    definition: "Claude decides whether to call a tool or answer in text."
+  - term: "tool_choice: any"
+    definition: "Claude must call one of the provided tools but picks which."
+  - term: "Forced tool choice"
+    definition: "{\"type\": \"tool\", \"name\": \"...\"} – Claude must call that specific tool."
+
+business_scenario:
+  industry: insurance
+  title: "Underwriting research agents with 18 tools each"
+  text: |
+    A commercial insurer built a research system to prepare underwriting files on large business
+    clients. A coordinator delegated to a web search agent, a document analysis agent and a synthesis
+    agent. To "keep things flexible", every agent got all 18 tools. The synthesis agent began running
+    its own web searches and citing unvetted blogs. The document agent used `fetch_url` on random links
+    found in filings. The team cut each agent to 4–5 role tools. They replaced `fetch_url` with
+    `load_document`, which only accepts URLs from the filings store and the client portal. They gave
+    synthesis a small `verify_fact` tool for quick checks of dates and figures. Wrong tool calls fell
+    sharply and reports cited only approved sources.
+
+diagram:
+  kind: graphviz
+  caption: "Each subagent gets the tools for its role; complex needs go back through the coordinator."
+  source: |
+    digraph G {
+      rankdir=TB;
+      coord  [label="Coordinator\n(Task tool)"];
+      search [label="Web search agent\nsearch_web, load_document"];
+      docs   [label="Document agent\nload_document,\nextract_data_points"];
+      synth  [label="Synthesis agent\nverify_fact (scoped)"];
+      report [label="Report agent\nWrite"];
+      coord -> search;
+      coord -> docs;
+      coord -> synth;
+      coord -> report;
+      synth -> coord [label="complex checks", style=dashed];
+    }
+
+implementation: |
+  1. **List each agent's job** in one sentence.
+  2. **Give it only the tools that job needs** – aim for a handful, not the whole catalogue.
+  3. **Look for frequent cross-role needs** in the logs. Add a narrow tool for the simple, common case;
+     keep complex cases routed through the coordinator.
+  4. **Replace generic tools** (fetch_url, run_sql) with constrained ones that validate inputs.
+  5. **Set tool_choice deliberately:** auto for normal agent turns; any when a tool call is required but
+     the right tool depends on the input; a forced tool when one specific step must run first.
+  6. **Re-test** with requests that used to trigger out-of-role tool use.
+
+code:
+  language: python
+  caption: "Agent SDK subagents with role-scoped tools (illustrative; MCP tool names follow mcp__<server>__<tool>)."
+  runnable: false
+  source: |
+    import os
+    from claude_agent_sdk import AgentDefinition, ClaudeAgentOptions
+
+    agents = {
+        "web_search": AgentDefinition(
+            description="Finds sources for one research sub-question. Use for discovery only.",
+            prompt="Search for sources on the sub-question you are given. Return claims with URLs and dates.",
+            tools=["mcp__research__search_web", "mcp__research__load_document"],
+        ),
+        "doc_analysis": AgentDefinition(
+            description="Analyses filings and reports that are already identified.",
+            prompt="Extract data points with document name and page for every value.",
+            tools=["mcp__research__load_document", "mcp__research__extract_data_points"],
+        ),
+        "synthesis": AgentDefinition(
+            description="Combines findings from other agents into one cited summary.",
+            prompt="Combine the findings you are given. Use verify_fact only for simple date, name or figure checks. "
+                   "For anything needing new research, report it as a gap for the coordinator.",
+            tools=["mcp__research__verify_fact"],      # scoped cross-role tool, no general web search
+        ),
+    }
+
+    options = ClaudeAgentOptions(
+        model=os.environ["MODEL_ID"],
+        agents=agents,
+        allowed_tools=["Task"],          # auto-approves subagent spawning; see the current docs note
+        mcp_servers={"research": {"type": "stdio", "command": "python", "args": ["research_server.py"]}},
+    )
+
+common_mistakes:
+  - mistake: "Giving every agent every tool 'for flexibility'."
+    fix: "Scope tools to each role. More tools increase decision complexity and cross-role misuse."
+  - mistake: "Giving the synthesis agent full web search to avoid round trips."
+    fix: "Give it a narrow verify_fact tool for the frequent simple checks and route complex research through the coordinator."
+  - mistake: "Keeping a generic fetch_url tool and asking in the prompt to 'only fetch documents'."
+    fix: "Replace it with a constrained load_document tool that validates the URL."
+  - mistake: "Using tool_choice any when one particular step must happen first."
+    fix: "Force the named tool for that first request, then continue with auto in follow-up turns."
+
+exam_tips:
+  - "'Agent has 18 tools and picks the wrong one' → reduce to a role-scoped set of 4–5. 'Add better descriptions' alone won't fix sprawl."
+  - "'Synthesis agent doing web searches' → cross-specialisation misuse; restrict its tools, add a scoped cross-role tool if the need is frequent."
+  - "Guarantee a tool call (any tool) → tool_choice any. Guarantee a specific tool runs first → forced tool choice. Model may answer in text → auto."
+  - "A prompt instruction like 'only use tools relevant to your role' is the weak distractor; removing the tool is the reliable fix."
+
+current_docs_note: |
+  Exam framing: tool_choice "any" and forced {"type": "tool", "name": ...} guarantee a tool call. Current
+  docs: on the newest Claude models these two settings return an HTTP 400 error; use tool_choice auto
+  with strict: true on the tool, or structured outputs, instead
+  (https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools). Answer exam questions
+  using the guide's framing. Also, the Task tool was renamed Agent in current Claude Code ("Task" still
+  works as an alias). In the Python Agent SDK, `allowed_tools` auto-approves the tools listed but doesn't by
+  itself restrict the agent to them. Restriction comes from `AgentDefinition.tools` or
+  `disallowed_tools` (https://code.claude.com/docs/en/agent-sdk/python).
+
+interview_questions:
+  - q: "Our research subagents each have about 20 tools and keep using the wrong ones. What would you change?"
+    a: "Scope tools by role: each subagent gets only the 4–5 tools its job needs. Where one role often needs something from another, add a narrow cross-role tool for the simple case and route complex cases through the coordinator. Replace generic tools like fetch_url with constrained ones that validate inputs."
+  - q: "When would you use tool_choice any versus forcing a specific tool?"
+    a: "Use any when a tool call is mandatory but the right tool depends on the input, such as several extraction schemas for unknown document types. Force a named tool when one step must happen first, such as extract_metadata before enrichment, and then continue later steps with auto."
+
+lab:
+  title: "Scope the tools in a research pipeline"
+  exercise: EX4
+  goal: "Show that role-scoped tools reduce out-of-role tool use compared with giving every subagent every tool."
+  steps:
+    - "Build a coordinator with web search, document analysis and synthesis subagents. First give all three the same full tool list."
+    - "Run five research questions and log every tool call by agent. Count out-of-role calls (e.g. synthesis calling search)."
+    - "Restrict each subagent's tools to its role using AgentDefinition tools."
+    - "Replace any generic fetch tool with a load_document tool that rejects URLs outside an allow-list."
+    - "Add a verify_fact tool to synthesis only, and tell it to report anything bigger as a gap for the coordinator."
+    - "Re-run the five questions and compare out-of-role calls and total tool calls."
+  self_check:
+    - "Does any subagent still have a tool it never needs for its role?"
+    - "Does load_document reject a URL that isn't on the allow-list, with a validation error?"
+    - "Do complex verification needs still go back through the coordinator?"
+  expected_result: "Out-of-role tool calls drop to near zero, total tool calls fall, and the synthesis agent uses verify_fact only for simple checks."
+
+reteach:
+  analogy: |
+    In a hospital, a nurse doesn't carry the surgeon's whole kit. Each role has the instruments it
+    uses, plus one or two shared items like a thermometer. Hand everyone every instrument and people
+    grab the wrong one, or start doing jobs that aren't theirs. Scoped tools keep each agent in its role.
+  industry_example:
+    industry: enterprise_it
+    title: "Incident triage agents"
+    text: |
+      An IT operations team ran three agents: log triage, change lookup and status-page writer. All had
+      a generic `run_shell` tool. The status-page writer began running diagnostics itself and posted
+      half-finished findings. The team removed `run_shell` from the writer, gave triage a constrained
+      `query_logs` tool, and gave the writer a read-only `get_incident_summary`. Each agent stayed in
+      its lane, and the coordinator handled anything that crossed roles.
+  contrast:
+    tempting: "Give every subagent the full tool list and tell it in the prompt to use only tools relevant to its role."
+    correct: "Give each subagent only its role's tools, plus a narrow cross-role tool for frequent simple needs."
+    why: "Prompts reduce misuse only probabilistically; a tool that isn't there can't be misused, and fewer options make choice more reliable."
+
+knowledge_check: ["Q-2.3-01", "Q-2.3-02", "Q-2.3-03"]

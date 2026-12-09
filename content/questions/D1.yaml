@@ -1,0 +1,555 @@
+# D1 Agentic Architecture & Orchestration – original practice questions (not official exam questions).
+questions:
+  # ------------------------------------------------------------------ 1.1 agentic loops
+  - id: Q-1.1-01
+    domain: D1
+    task_statements: ["1.1"]
+    topic: "stop_reason loop control"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.1"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "In an agentic loop built on the Claude API, which stop_reason value tells your code that Claude has finished and the loop should end?"
+    options:
+      - {key: A, text: "\"tool_use\""}
+      - {key: B, text: "\"end_turn\""}
+      - {key: C, text: "\"complete\""}
+      - {key: D, text: "\"max_tokens\""}
+    correct: [B]
+    explanation: "end_turn means Claude finished its turn without asking for a tool. That is the normal signal to stop the loop and return the answer."
+    option_explanations:
+      A: "tool_use means the opposite: Claude wants a tool run, so the loop must execute it and continue."
+      B: "Correct. end_turn is the structured signal that Claude has finished, so the loop exits here."
+      C: "There is no 'complete' stop_reason. Inventing a value would mean the loop never recognises completion."
+      D: "max_tokens means the reply was cut off by the output limit. It is not a success signal and needs explicit handling."
+    hint: "One value means 'run a tool and come back'; the other means 'I'm done'."
+
+  - id: Q-1.1-02
+    domain: D1
+    task_statements: ["1.1"]
+    topic: "Appending tool results"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.1"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "A claims agent calls get_policy, but on the next iteration Claude asks for get_policy again with the same arguments, over and over. The loop sends only the original user message plus the newest tool result on each call. What is the fix?"
+    options:
+      - {key: A, text: "Append Claude's assistant turn and every tool_result to the messages list, and send the full history each call."}
+      - {key: B, text: "Add 'never call the same tool twice' to the system prompt."}
+      - {key: C, text: "Lower the iteration cap so the repetition stops sooner."}
+      - {key: D, text: "Cache get_policy results so repeated calls are cheaper."}
+    correct: [A]
+    explanation: "Claude has no memory between API calls. The messages list is its memory. Without its own earlier tool_use turns and the matching results, it can't tell the lookup already happened."
+    option_explanations:
+      A: "Correct. Sending the full history, including each assistant turn and its tool_result, lets Claude see what it already learned and move on."
+      B: "A prompt rule can't help when Claude can't see that it already called the tool. The missing history is the real cause."
+      C: "A lower cap just stops the loop earlier with no answer. It hides the bug instead of fixing the missing history."
+      D: "Caching makes the repeats cheaper but doesn't stop them, because Claude still never sees that the lookup happened."
+    hint: "Ask what Claude can actually see on each API call."
+
+  - id: Q-1.1-03
+    domain: D1
+    task_statements: ["1.1"]
+    topic: "Debugging premature loop termination"
+    type: debugging
+    difficulty: certification
+    scenario: S1
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.1; scenario 1"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "Your support agent sometimes replies 'Let me check your recent transactions for you.' and then stops without checking anything. Logs show those responses contained both a text block and a tool_use block. Based on the loop code shown, what is the best fix?"
+    code: |
+      while True:
+          response = client.messages.create(model=MODEL, tools=TOOLS, messages=messages)
+          messages.append({"role": "assistant", "content": response.content})
+          if any(block.type == "text" for block in response.content):
+              return response.content[0].text
+          messages.append({"role": "user", "content": run_tools(response.content)})
+    code_language: python
+    options:
+      - {key: A, text: "Return only when stop_reason is 'end_turn'; when it is 'tool_use', run the tools and continue."}
+      - {key: B, text: "Instruct Claude in the system prompt not to write text when it calls a tool."}
+      - {key: C, text: "Return only when the text contains words like 'done', 'resolved' or 'anything else'."}
+      - {key: D, text: "Add an iteration cap of 3 so the agent gets several chances to call tools."}
+    correct: [A]
+    explanation: "The loop treats any text as completion, but Claude can write text and request a tool in the same response. stop_reason is the structured signal: continue on tool_use, stop on end_turn."
+    option_explanations:
+      A: "Correct. Branching on stop_reason handles mixed text-plus-tool responses correctly and only exits when Claude has actually finished."
+      B: "This relies on the model never narrating, which it may still do. The loop logic stays wrong and will keep failing sometimes."
+      C: "Parsing natural-language 'done' signals is a known anti-pattern; wording varies, so the loop will still exit early or late."
+      D: "The loop exits on the first text block, so a cap never gets a chance to matter. Caps also aren't a completion signal."
+    hint: "Can a single response contain both a sentence and a tool request?"
+
+  # ------------------------------------------------------------------ 1.2 coordinator-subagent
+  - id: Q-1.2-01
+    domain: D1
+    task_statements: ["1.2"]
+    topic: "Subagent context isolation"
+    type: true_false
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.2"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "True or false: a subagent automatically inherits the coordinator's full conversation history when it is spawned."
+    options:
+      - {key: A, text: "True"}
+      - {key: B, text: "False"}
+    correct: [B]
+    explanation: "Subagents start with isolated context. They see their own system prompt and the task the coordinator gives them, not the coordinator's history."
+    option_explanations:
+      A: "Wrong. If subagents inherited history, coordinators wouldn't need to pass context explicitly; isolation is the default."
+      B: "Correct. Subagents run with isolated context, so the coordinator must include whatever they need in the task it hands them."
+    hint: "Think about why subagents are useful for keeping context small."
+
+  - id: Q-1.2-02
+    domain: D1
+    task_statements: ["1.2"]
+    topic: "Hub-and-spoke routing"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.2"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "To save time, an engineer proposes letting the document-analysis subagent send its results straight to the synthesis subagent, bypassing the coordinator. What is the main drawback?"
+    options:
+      - {key: A, text: "The coordinator loses observability, consistent error handling and control over what information flows to synthesis."}
+      - {key: B, text: "Subagents cannot technically produce output that another agent can read."}
+      - {key: C, text: "Synthesis would receive too little context to write a report."}
+      - {key: D, text: "There is no drawback; direct links are the recommended pattern for speed."}
+    correct: [A]
+    explanation: "Hub-and-spoke keeps all routing in the coordinator. That gives one place to log, handle errors, check for gaps and decide what each agent receives."
+    option_explanations:
+      A: "Correct. Bypassing the hub removes the coordinator's view of the data, its error handling and its control of the information flow."
+      B: "Agents can read each other's text output; the problem is architectural control, not technical possibility."
+      C: "Direct routing doesn't necessarily give synthesis less context. The issue is losing central control and traceability."
+      D: "Direct agent-to-agent links are the anti-pattern here. The guide favours routing everything through the coordinator."
+    hint: "What does the hub give you that point-to-point links don't?"
+
+  - id: Q-1.2-03
+    domain: D1
+    task_statements: ["1.2"]
+    topic: "Duplicate work and dynamic subagent selection"
+    type: multi_select
+    difficulty: certification
+    scenario: S3
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.2; scenario 3"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "In your multi-agent research system, the coordinator sends every request through all four subagents in a fixed order. Two web-search subagents receive the same broad query, so about half their sources are duplicates. Simple fact questions take as long as full reports. Which TWO changes best address these problems? (Select 2)"
+    options:
+      - {key: A, text: "Have the coordinator assign each search subagent a distinct subtopic or source type."}
+      - {key: B, text: "Let the search subagents message each other directly to agree who searches what."}
+      - {key: C, text: "Have the coordinator analyse each request and invoke only the subagents it needs."}
+      - {key: D, text: "Add a third web-search subagent so coverage improves through redundancy."}
+      - {key: E, text: "Give every subagent the coordinator's full conversation history so they know what others found."}
+    correct: [A, C]
+    select_count: 2
+    explanation: "Partitioning scope removes the duplicate searches, and dynamic selection stops simple questions from running the full pipeline. Both are coordinator responsibilities."
+    option_explanations:
+      A: "Correct. Distinct subtopics or source types per subagent remove overlap, which is the direct cause of the duplicate sources."
+      B: "Direct subagent-to-subagent messaging breaks hub-and-spoke and loses central control; partitioning belongs to the coordinator."
+      C: "Correct. Choosing subagents per request means fact questions skip unneeded steps, fixing the slow simple queries."
+      D: "Another searcher with the same broad query adds more duplicates and cost. It doesn't partition the work."
+      E: "Sharing the full history bloats every subagent's context and still doesn't assign distinct scopes, so overlap remains."
+    hint: "One problem is about overlap between subagents; the other is about which subagents run at all."
+
+  # ------------------------------------------------------------------ 1.3 invocation and context passing
+  - id: Q-1.3-01
+    domain: D1
+    task_statements: ["1.3"]
+    topic: "Enabling subagent spawning"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.3"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "You defined three subagents with AgentDefinition, but the coordinator never delegates and always does the work itself. Its allowedTools list is ['Read', 'Grep', 'WebSearch']. What is missing?"
+    options:
+      - {key: A, text: "The Task tool must be included in the coordinator's allowedTools."}
+      - {key: B, text: "Each subagent needs the same tools as the coordinator."}
+      - {key: C, text: "The coordinator's system prompt must list the subagents' full system prompts."}
+      - {key: D, text: "Subagents only work when the coordinator runs at a higher temperature."}
+    correct: [A]
+    explanation: "The coordinator spawns subagents by calling the Task tool. If Task isn't in its allowedTools, it has no way to delegate."
+    option_explanations:
+      A: "Correct. Subagents are spawned through the Task tool, so the coordinator's allowedTools must include it."
+      B: "Subagents should have role-specific tools, often fewer than the coordinator. Matching tool lists doesn't enable spawning."
+      C: "The coordinator routes on each AgentDefinition's description; copying system prompts into it doesn't give it the spawning tool."
+      D: "Temperature affects randomness of output, not whether a tool is available. Delegation needs the Task tool."
+    current_docs_note: "Current Claude Code and Agent SDK docs call this tool 'Agent' (renamed in v2.1.63); 'Task' is kept as an alias. The exam uses 'Task'."
+    hint: "How does a coordinator actually start a subagent?"
+
+  - id: Q-1.3-02
+    domain: D1
+    task_statements: ["1.3"]
+    topic: "Parallel subagent spawning"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.3"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A coordinator researches four independent market segments. Logs show it spawns one subagent, waits for the result, then spawns the next, one per turn. How should you make the four run in parallel?"
+    options:
+      - {key: A, text: "Have the coordinator emit all four Task tool calls in a single response."}
+      - {key: B, text: "Spawn one subagent and ask it to research all four segments."}
+      - {key: C, text: "Start four separate coordinators, one per segment."}
+      - {key: D, text: "Raise the coordinator's max_tokens so it can think about all four at once."}
+    correct: [A]
+    explanation: "Multiple Task calls in the same coordinator response are independent requests that can run concurrently. One call per turn forces sequential execution."
+    option_explanations:
+      A: "Correct. Emitting the four Task calls together in one response is how a coordinator spawns parallel subagents."
+      B: "One subagent doing all four segments is sequential work in one context, the opposite of parallel delegation."
+      C: "Four coordinators lose the single hub that aggregates results and handles errors; it's an over-built workaround."
+      D: "max_tokens only limits output length. It doesn't change whether subagents are spawned together or one by one."
+    hint: "Where in the coordinator's output do the spawn requests appear?"
+
+  - id: Q-1.3-03
+    domain: D1
+    task_statements: ["1.3"]
+    topic: "Explicit, structured context for synthesis"
+    type: scenario
+    difficulty: certification
+    scenario: S3
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.3; scenario 3"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "In your research system, the synthesis subagent's reports contain claims with no sources or with sources that don't exist. The coordinator invokes synthesis with the task 'Write the final report using the findings gathered so far.' The search and document subagents' outputs look correct in the logs. What is the most effective fix?"
+    options:
+      - {key: A, text: "Pass the complete findings in the synthesis Task prompt as structured records with claim, excerpt, source URL or document, and page."}
+      - {key: B, text: "Add 'always cite your sources accurately' to the synthesis subagent's system prompt."}
+      - {key: C, text: "Give the synthesis subagent web search tools so it can find sources for its claims."}
+      - {key: D, text: "Configure the synthesis subagent to share memory with the coordinator so it can see earlier findings."}
+    correct: [A]
+    explanation: "The synthesis subagent never received the findings; subagents inherit nothing. Passing them in full, with metadata kept separate from content, lets it cite real sources."
+    option_explanations:
+      A: "Correct. Explicit, structured findings in the Task prompt give synthesis the real evidence and keep attribution attached to each claim."
+      B: "A citation instruction can't help when the agent has no findings to cite; it may invent sources even more confidently."
+      C: "Re-searching duplicates earlier work, misuses a synthesis role, and still ignores the findings already gathered."
+      D: "Subagents don't share memory with the coordinator; context has to be passed explicitly in the Task prompt."
+    current_docs_note: "Current docs name the spawning tool 'Agent' (alias 'Task'). The rule is unchanged: the only parent-to-subagent channel is the prompt string."
+    hint: "What exactly did the synthesis subagent receive?"
+
+  # ------------------------------------------------------------------ 1.4 enforcement and handoff
+  - id: Q-1.4-01
+    domain: D1
+    task_statements: ["1.4"]
+    topic: "Programmatic vs prompt enforcement"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.4"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "Why is a system-prompt instruction alone not enough to guarantee that identity is verified before every money transfer?"
+    options:
+      - {key: A, text: "Prompt instructions are followed most of the time but have a non-zero failure rate."}
+      - {key: B, text: "Claude ignores system prompts once tools are defined."}
+      - {key: C, text: "System prompts are limited to one sentence of rules."}
+      - {key: D, text: "Prompts only apply to the first turn of a conversation."}
+    correct: [A]
+    explanation: "Prompts give probabilistic compliance. When a rule must hold every time, enforce it in code with a gate or hook."
+    option_explanations:
+      A: "Correct. Prompt guidance is usually followed, but 'usually' isn't a guarantee when money or compliance is involved."
+      B: "Claude does follow system prompts when tools are present; the issue is occasional lapses, not ignoring the prompt."
+      C: "System prompts can be long and detailed. Length isn't the limitation; probabilistic compliance is."
+      D: "The system prompt applies to the whole conversation. The problem is that compliance isn't guaranteed on every call."
+    hint: "Compare 'almost always' with 'always'."
+
+  - id: Q-1.4-02
+    domain: D1
+    task_statements: ["1.4"]
+    topic: "Multi-concern requests"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.4"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "A policyholder writes: 'My premium went up, my direct debit failed, and I need to add my new car.' The agent fixes the direct debit and ends the conversation. What design change best prevents this?"
+    options:
+      - {key: A, text: "Have the agent list the separate concerns, investigate each using the shared customer context, then send one combined resolution."}
+      - {key: B, text: "Ask customers to send one message per issue."}
+      - {key: C, text: "Escalate every message that mentions more than one topic to a human."}
+      - {key: D, text: "Increase max_tokens so the agent has room to answer more."}
+    correct: [A]
+    explanation: "Decomposing the request into items makes each concern explicit. Investigating them with shared context and answering once means nothing is dropped."
+    option_explanations:
+      A: "Correct. Explicit decomposition into concerns, investigation of each, and one unified reply directly prevents dropped issues."
+      B: "This pushes the burden onto customers and hurts first-contact resolution instead of fixing the agent's handling."
+      C: "Escalating all multi-topic messages sends routine work to humans and lowers resolution rates for no reason."
+      D: "The agent didn't run out of output space; it never tracked the other two concerns, so more tokens won't help."
+    hint: "How does the agent keep track of what it still has to do?"
+
+  - id: Q-1.4-03
+    domain: D1
+    task_statements: ["1.4"]
+    topic: "Prerequisite gates and structured handoffs"
+    type: multi_select
+    difficulty: certification
+    scenario: S1
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.4; scenario 1"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "Your support agent's audit shows two problems. About 2% of refunds run before get_customer has returned a verified identity, even though the system prompt requires verification first. And human agents say escalations arrive as one-line notes, so they must call customers back because they can't see the transcript. Which TWO changes should you make? (Select 2)"
+    options:
+      - {key: A, text: "Block process_refund in code until get_customer has returned a verified customer ID matching the refund."}
+      - {key: B, text: "Rewrite the verification rule in capital letters at the top of the system prompt."}
+      - {key: C, text: "Require escalate_to_human to carry a structured summary: customer ID, issue, findings, root cause, amount and recommended action."}
+      - {key: D, text: "Attach the full raw transcript to every escalation and let the human read it."}
+      - {key: E, text: "Add few-shot examples showing the agent verifying identity before refunds."}
+    correct: [A, C]
+    select_count: 2
+    explanation: "A programmatic gate makes verification deterministic, which the prompt alone can't. A structured handoff gives humans the facts they need to act without the transcript."
+    option_explanations:
+      A: "Correct. A prerequisite gate blocks the refund tool until verification succeeds, so the 2% failure rate drops to zero."
+      B: "Stronger wording is still prompt guidance with a non-zero failure rate; it doesn't guarantee the order."
+      C: "Correct. A required structured summary lets the human act immediately, without re-asking the customer."
+      D: "Humans often lack transcript access, and raw transcripts are slow to read; a concise structured summary is what lets them act."
+      E: "Few-shot examples improve consistency but remain probabilistic, so some refunds would still skip verification."
+    hint: "One fix needs a guarantee; the other needs a human to act without the conversation."
+
+  # ------------------------------------------------------------------ 1.5 hooks
+  - id: Q-1.5-01
+    domain: D1
+    task_statements: ["1.5"]
+    topic: "PostToolUse hook purpose"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.5"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "What does a PostToolUse hook in the Agent SDK let you do?"
+    options:
+      - {key: A, text: "Inspect or transform a tool's result before Claude processes it."}
+      - {key: B, text: "Stop a tool call before it executes."}
+      - {key: C, text: "Change which model the agent uses for the next turn."}
+      - {key: D, text: "Edit the system prompt after every tool call."}
+    correct: [A]
+    explanation: "PostToolUse runs after the tool returns and before Claude sees the result, so it can normalise, trim or annotate that result."
+    option_explanations:
+      A: "Correct. PostToolUse sits between the tool's output and the model, so it can transform results before Claude reasons over them."
+      B: "Blocking a call before it runs is the job of the pre-call (PreToolUse) interception hook, not PostToolUse."
+      C: "Model selection is configured in the agent options; PostToolUse handles tool results."
+      D: "PostToolUse doesn't rewrite the system prompt; it acts on the result of the tool call that just ran."
+    hint: "'Post' tells you when it runs."
+
+  - id: Q-1.5-02
+    domain: D1
+    task_statements: ["1.5"]
+    topic: "Normalising heterogeneous formats"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.5"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "Your agent uses three MCP tools. One returns dates as Unix epoch seconds, one as ISO 8601 strings, and one returns account status as numeric codes. Claude sometimes compares dates wrongly. What is the most reliable fix?"
+    options:
+      - {key: A, text: "Add a PostToolUse hook that converts all dates to ISO 8601 and maps status codes to names before Claude sees them."}
+      - {key: B, text: "Explain each tool's date format in the system prompt and ask Claude to convert carefully."}
+      - {key: C, text: "Ask Claude to call a date-conversion tool every time it reads a date."}
+      - {key: D, text: "Use a pre-call hook to block the tools that return epoch timestamps."}
+    correct: [A]
+    explanation: "A PostToolUse hook normalises every result in code, every time, so Claude always reasons over one consistent format."
+    option_explanations:
+      A: "Correct. Deterministic normalisation in a PostToolUse hook removes the inconsistency at the source, for every call."
+      B: "Prompt instructions are probabilistic; Claude may still misconvert, which is the problem you already see."
+      C: "Extra conversion calls add latency and rely on Claude remembering to make them, so errors can still slip through."
+      D: "Blocking those tools removes needed data; the goal is to transform their output, not to stop them running."
+    hint: "Fix the data once, in code, before the model ever sees it."
+
+  - id: Q-1.5-03
+    domain: D1
+    task_statements: ["1.5"]
+    topic: "Enforcing a refund threshold"
+    type: scenario
+    difficulty: certification
+    scenario: S1
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.5; scenario 1"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "Company policy says refunds above 750 must go to a human. The support agent's system prompt states this clearly, yet logs show a few refunds of 800–1,200 processed automatically each week. You need guaranteed compliance, and over-limit cases should still reach a person. What should you implement?"
+    options:
+      - {key: A, text: "A pre-call hook on process_refund that denies amounts above 750 with a reason telling Claude to use escalate_to_human."}
+      - {key: B, text: "A PostToolUse hook on process_refund that reverses any refund above 750 after it completes."}
+      - {key: C, text: "Have Claude state the refund amount and confirm it is under the limit before calling process_refund."}
+      - {key: D, text: "Remove process_refund from the agent so every refund goes to a human."}
+    correct: [A]
+    explanation: "Intercepting the call before it executes guarantees no over-limit refund runs, and the denial reason redirects Claude to the escalation workflow."
+    option_explanations:
+      A: "Correct. A pre-call interception hook enforces the threshold deterministically and redirects over-limit cases to a human."
+      B: "PostToolUse runs after the refund has executed, so money has already moved; reversing it later is too late and error-prone."
+      C: "A self-check is still prompt-based and probabilistic, so occasional over-limit refunds would continue."
+      D: "Removing the tool sends every small, routine refund to humans and wrecks first-contact resolution."
+    hint: "Where in the tool call's life do you have to stop it?"
+
+  # ------------------------------------------------------------------ 1.6 decomposition
+  - id: Q-1.6-01
+    domain: D1
+    task_statements: ["1.6"]
+    topic: "Chain vs dynamic decomposition"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.6"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "Which task is the best fit for a fixed prompt chain rather than dynamic, adaptive decomposition?"
+    options:
+      - {key: A, text: "Reviewing every pull request for the same checklist of issues, then checking cross-file consistency."}
+      - {key: B, text: "Finding the root cause of an intermittent production outage in an unfamiliar system."}
+      - {key: C, text: "Exploring a legacy codebase to decide where tests would add most value."}
+      - {key: D, text: "Investigating why customer churn rose last quarter, with no hypothesis yet."}
+    correct: [A]
+    explanation: "A checklist review has known, repeatable steps, so a fixed chain fits. The other tasks are open-ended: the next step depends on what is found."
+    option_explanations:
+      A: "Correct. The steps are known in advance and the same every time, which is exactly what prompt chaining suits."
+      B: "Outage investigation is open-ended; each finding changes what to check next, so it needs adaptive decomposition."
+      C: "Choosing where tests add value requires mapping and prioritising as you learn, which is dynamic decomposition."
+      D: "With no hypothesis yet, the investigation must adapt to early findings, so a fixed chain would be too rigid."
+    hint: "Could you write down all the steps before starting?"
+
+  - id: Q-1.6-02
+    domain: D1
+    task_statements: ["1.6"]
+    topic: "Per-file plus integration passes"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.6"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "A single-pass review of an 18-file change to a claims system gives thorough comments on the first few files, almost none on the rest, and misses that a renamed field breaks two other modules. How should you restructure the review?"
+    options:
+      - {key: A, text: "Review each file in its own pass for local issues, then run a separate integration pass for cross-file problems."}
+      - {key: B, text: "Use a model with a larger context window so all 18 files fit comfortably."}
+      - {key: C, text: "Run the same single-pass review three times and keep issues found at least twice."}
+      - {key: D, text: "Review only the files with the most changed lines."}
+    correct: [A]
+    explanation: "Per-file passes fix the uneven depth caused by attention dilution. The integration pass catches cross-file issues like the renamed field."
+    option_explanations:
+      A: "Correct. Focused per-file passes give consistent depth, and the integration pass is where cross-file breakage gets caught."
+      B: "Fitting more into context doesn't fix diluted attention; quality would stay uneven across the files."
+      C: "Voting over repeated diluted passes can suppress real issues that only appear sometimes, and the cross-file gap remains."
+      D: "Skipping smaller files misses bugs there, and a one-line rename can break other modules, as happened here."
+    hint: "Two different kinds of problems need two different kinds of pass."
+
+  - id: Q-1.6-03
+    domain: D1
+    task_statements: ["1.6"]
+    topic: "Decomposing an open-ended task"
+    type: scenario
+    difficulty: certification
+    scenario: S4
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.6; scenario 4"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "Your developer-productivity agent is asked to 'add comprehensive tests' to a 12-year-old loan-servicing codebase with almost no tests. The first attempt walked the files alphabetically and wrote many tests for trivial getters before running out of budget. What decomposition approach should the agent use?"
+    options:
+      - {key: A, text: "Map the structure first, identify high-impact areas such as interest calculation, build a prioritised plan, and adapt it as dependencies are discovered."}
+      - {key: B, text: "Keep the alphabetical order but raise the budget so it can finish every file."}
+      - {key: C, text: "Generate one test per public function across the codebase in a single large prompt."}
+      - {key: D, text: "Use a fixed chain: one prompt per directory in order, each writing tests for every file inside it."}
+    correct: [A]
+    explanation: "Open-ended work needs dynamic decomposition: understand the system, put effort where risk and value are highest, and re-plan when you hit blockers."
+    option_explanations:
+      A: "Correct. Mapping, prioritising by impact and adapting the plan puts tests where they matter and handles discovered dependencies."
+      B: "More budget spent in alphabetical order still wastes most effort on low-value code; the plan is the problem."
+      C: "A single huge prompt dilutes attention and still treats trivial and critical functions equally."
+      D: "A fixed directory-by-directory chain can't prioritise risk or react to dependencies found along the way."
+    hint: "Before writing any test, what does the agent need to know about the codebase?"
+
+  # ------------------------------------------------------------------ 1.7 sessions
+  - id: Q-1.7-01
+    domain: D1
+    task_statements: ["1.7"]
+    topic: "Named session resumption"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.7"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "Yesterday you ran a Claude Code investigation in a session named 'auth-audit'. How do you continue that specific conversation today?"
+    options:
+      - {key: A, text: "Run claude --resume auth-audit"}
+      - {key: B, text: "Run claude --session auth-audit --restore"}
+      - {key: C, text: "Run claude -p auth-audit"}
+      - {key: D, text: "Start a new session; previous sessions can't be reopened."}
+    correct: [A]
+    explanation: "--resume continues a specific earlier session, and it accepts the session's name as well as its ID."
+    option_explanations:
+      A: "Correct. claude --resume <session-name> reopens that named conversation with its full context."
+      B: "This flag combination doesn't exist in Claude Code; inventing flags is a common distractor pattern."
+      C: "-p runs a single non-interactive prompt; here it would just send the text 'auth-audit' as a new query."
+      D: "Sessions are saved and can be resumed; starting over would throw away the earlier context for no reason."
+    hint: "The flag's name says what it does."
+
+  - id: Q-1.7-02
+    domain: D1
+    task_statements: ["1.7"]
+    topic: "fork_session for alternatives"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.7"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "After a long session analysing a policy-admin system, you want to compare two refactoring designs without either one influencing the other, and keep the original analysis intact. What should you use?"
+    options:
+      - {key: A, text: "fork_session from the analysis session, once for each design."}
+      - {key: B, text: "Explore both designs one after the other in the same session."}
+      - {key: C, text: "Resume the session and ask Claude to forget the first design before the second."}
+      - {key: D, text: "Start two blank sessions and re-run the full analysis in each."}
+    correct: [A]
+    explanation: "Forking creates independent branches that start from a copy of the shared baseline, so each design is explored cleanly and the original stays unchanged."
+    option_explanations:
+      A: "Correct. Each fork starts from the same analysis but evolves separately, which is exactly what comparing alternatives needs."
+      B: "In one session the second design is influenced by the first, and the original baseline is changed."
+      C: "Asking the model to 'forget' doesn't remove anything from the context; the first design still shapes its reasoning."
+      D: "Re-running the full analysis twice wastes time and may produce two slightly different baselines to compare from."
+    hint: "You want one shared starting point and two separate futures."
+
+  - id: Q-1.7-03
+    domain: D1
+    task_statements: ["1.7"]
+    topic: "Resume with targeted re-analysis"
+    type: multi_select
+    difficulty: certification
+    scenario: S4
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 1.7; scenario 4"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "Last week an engineer used Claude Code to analyse 40 files of a payments service in a session named 'payments-map'. Since then, teammates changed 3 of those files; the rest are untouched. The engineer wants to continue the investigation efficiently and accurately. Which TWO actions should they take? (Select 2)"
+    options:
+      - {key: A, text: "Resume the session with claude --resume payments-map."}
+      - {key: B, text: "Start a brand-new session and ask Claude to re-explore all 40 files."}
+      - {key: C, text: "Tell the resumed session exactly which 3 files changed and ask it to re-read and re-analyse them."}
+      - {key: D, text: "Fork the session, because forking refreshes the earlier tool results."}
+      - {key: E, text: "Resume and continue without mentioning the changes, since Claude will notice them."}
+    correct: [A, C]
+    select_count: 2
+    explanation: "Most of the earlier context is still valid, so resuming is efficient. Naming the changed files lets Claude re-analyse only those instead of reasoning from stale contents."
+    option_explanations:
+      A: "Correct. With 37 of 40 files unchanged, resuming the named session keeps valuable, still-valid context."
+      B: "Re-exploring everything throws away valid work; a fresh start is for when most prior results are stale."
+      C: "Correct. Targeted re-analysis of the changed files fixes the stale parts without a full re-exploration."
+      D: "A fork copies the same history, stale file contents included; it creates a branch, not a refresh."
+      E: "Claude can't know files changed unless told or it re-reads them; it will trust the old tool results."
+    hint: "How much of the old context is still true, and how does Claude learn about the rest?"

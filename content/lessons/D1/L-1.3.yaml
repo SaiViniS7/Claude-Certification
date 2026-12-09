@@ -1,0 +1,251 @@
+id: L-1.3
+domain: D1
+task_statements: ["1.3"]
+order: 14
+title: "Spawning subagents: the Task tool, explicit context and parallel calls"
+level: intermediate
+est_minutes: 30
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 1.3; Agent SDK subagents (code.claude.com/docs/en/agent-sdk/subagents); Claude Code sub-agents (code.claude.com/docs/en/sub-agents)"
+last_reviewed: 2026-12-09
+prerequisites: ["L-1.2"]
+
+objectives:
+  - "Configure a coordinator so it can spawn subagents through the Task tool."
+  - "Pass complete prior findings to a subagent explicitly, using structured data that keeps sources attached."
+  - "Define subagent types with AgentDefinition: description, system prompt and tool restrictions."
+  - "Spawn subagents in parallel by emitting several Task calls in one coordinator response."
+  - "Write coordinator prompts that state goals and quality criteria instead of step-by-step procedures."
+
+simple_explanation: |
+  In the Claude Agent SDK, a coordinator starts a subagent by calling the **Task tool**. Two
+  settings make that possible:
+
+  - The coordinator's **`allowedTools` must include `"Task"`**. Without it, the coordinator can't
+    spawn anything.
+  - Each subagent type is described by an **`AgentDefinition`**: a `description` (when to use it),
+    a `prompt` (its system prompt) and `tools` (the only tools it gets).
+
+  **Context is not shared.** A subagent doesn't inherit the coordinator's conversation, and it has
+  no memory of earlier invocations. The *only* thing it receives from the coordinator is the Task
+  prompt. So if the synthesis subagent needs the web results and the document analysis, the
+  coordinator must paste them **into the Task prompt**, in full.
+
+  Pass them as **structured data**, not prose. Keep the content separate from the metadata:
+
+  ```
+  {"claim": "...", "excerpt": "...", "source_url": "...", "document": "...", "page": 12, "published": "2026-03-01"}
+  ```
+
+  That way the synthesis subagent can cite every claim. A prose summary like "the studies we found
+  say X" loses the sources.
+
+  **Parallel work:** if subtasks are independent, the coordinator should emit **several Task calls
+  in the same response**. They run at the same time. Emitting one per turn makes them run one after
+  another.
+
+  **Prompt style:** tell the coordinator the *goal* and the *quality bar* ("cover all regions; every
+  claim cited"), not a rigid script ("first search X, then search Y"). Goals let subagents adapt to
+  what they find.
+
+  **Forking:** sometimes you want two approaches to start from the same analysis. A **forked
+  session** copies the shared baseline into a new, independent branch (see lesson 1.7).
+
+why_it_matters: |
+  Most multi-agent bugs are context bugs. A subagent that "ignores" earlier findings usually never
+  received them. A report with missing citations usually got a summary instead of structured
+  findings. A slow pipeline often spawns subagents one per turn instead of in parallel. These are
+  configuration choices the architect controls, and the exam tests them directly.
+
+how_claude_uses_it: |
+  The coordinator reads each AgentDefinition's description to choose a subagent, then writes the
+  Task prompt itself. The subagent runs its own agentic loop with only the tools you listed and
+  returns a final report. When the coordinator's response contains several Task tool_use blocks,
+  they are independent requests that can run concurrently, and their results come back to the
+  coordinator as tool results.
+
+key_concepts:
+  - term: "Task tool"
+    definition: "The tool a coordinator calls to spawn a subagent. It must be in the coordinator's allowedTools."
+  - term: "AgentDefinition"
+    definition: "Configuration for a subagent type: description (when to use), prompt (system prompt), tools (allowed tools)."
+  - term: "Explicit context passing"
+    definition: "Putting everything a subagent needs into its Task prompt, because it inherits nothing automatically."
+  - term: "Content vs metadata"
+    definition: "Separating the finding itself from its source URL, document name, page and date, so attribution survives handoffs."
+  - term: "Parallel spawning"
+    definition: "Emitting multiple Task calls in one coordinator response so independent subagents run at the same time."
+
+business_scenario:
+  industry: enterprise_it
+  title: "Vendor evaluation reports without citations"
+  text: |
+    An IT department used a research pipeline to compare three identity-management vendors. The
+    synthesis subagent's reports had claims with no sources, and procurement refused to use them.
+    The logs showed the coordinator sending synthesis a one-line task: "Write the comparison from
+    what we found." The synthesis agent had never seen the findings, so it filled gaps from general
+    knowledge. The fix: subagents returned findings as JSON objects with claim, excerpt, URL,
+    document and page; the coordinator pasted the full list into the synthesis Task prompt. The
+    team also had the coordinator issue the three vendor searches as three Task calls in one
+    response, which cut run time by about two-thirds.
+
+diagram:
+  kind: graphviz
+  caption: "Parallel Task calls in one response, then explicit, structured context for synthesis."
+  source: |
+    digraph G {
+      rankdir=TB;
+      coord [label="Coordinator response:\n3 Task calls at once"];
+      a [label="Search: vendor A"];
+      b [label="Search: vendor B"];
+      c [label="Search: vendor C"];
+      merge [label="Coordinator collects\n{claim, excerpt, url, page}"];
+      synth [label="Synthesis Task prompt\ncontains ALL findings"];
+      report [label="Cited comparison"];
+      coord -> a; coord -> b; coord -> c;
+      a -> merge; b -> merge; c -> merge;
+      merge -> synth -> report;
+    }
+
+implementation: |
+  1. **Enable spawning:** include the Task tool in the coordinator's allowedTools.
+  2. **Define each subagent type** with an AgentDefinition: a precise description, a focused system
+     prompt and the minimum tool list.
+  3. **Fix a findings format**: every subagent returns objects with content and metadata fields
+     (claim, excerpt, source URL or document, page, date).
+  4. **Build Task prompts explicitly**: include the goal, the scope, and the complete prior findings
+     the subagent needs. Never write "use what we found earlier".
+  5. **Parallelise independent subtasks** by instructing the coordinator to issue all of them in a
+     single response.
+  6. **Write the coordinator prompt as goals + quality criteria**, not a fixed procedure.
+
+code:
+  language: python
+  caption: "AgentDefinition with tool limits, plus a helper that builds an explicit, structured Task prompt (illustrative)."
+  runnable: false
+  source: |
+    import json
+    import os
+    from claude_agent_sdk import ClaudeAgentOptions, AgentDefinition
+
+    AGENTS = {
+        "vendor-searcher": AgentDefinition(
+            description="Researches ONE named vendor from public sources. Use one call per vendor.",
+            prompt=("Research only the vendor in your task. Return a JSON list of findings, each "
+                    "{claim, excerpt, source_url, published}."),
+            tools=["WebSearch", "WebFetch"],          # can't read or edit local files
+        ),
+        "synthesizer": AgentDefinition(
+            description="Writes a cited comparison from findings passed in its task. Never searches.",
+            prompt=("Use ONLY the findings in your task. Cite source_url or document+page for every "
+                    "claim. List any question the findings can't answer."),
+            tools=["Read"],
+            disallowedTools=["WebSearch", "WebFetch"],  # camelCase field in the Python SDK
+        ),
+    }
+
+    COORDINATOR_PROMPT = """Goal: a cited comparison of the vendors the user names.
+    Quality bar: same criteria for every vendor; every claim has a source.
+    Independent vendor searches must be issued together, as multiple subagent calls in ONE response.
+    When you call the synthesizer, paste the complete findings JSON into its task; it sees nothing else."""
+
+    def synthesis_task(findings: list[dict], criteria: list[str]) -> str:
+        """The subagent's ONLY context is this string, so include everything it needs."""
+        return (
+            "Write a vendor comparison.\n"
+            f"Criteria: {', '.join(criteria)}\n"
+            "Findings (content and metadata kept separate):\n"
+            + json.dumps(findings, indent=2)
+        )
+
+    options = ClaudeAgentOptions(
+        model=os.environ["MODEL_ID"],
+        system_prompt=COORDINATOR_PROMPT,
+        agents=AGENTS,
+        # Exam: allowedTools must include "Task". Current docs: the tool is "Agent" (alias "Task").
+        # Note: allowed_tools auto-approves tools; restriction comes from AgentDefinition.tools.
+        allowed_tools=["Agent", "WebSearch", "WebFetch", "Read"],
+    )
+
+    example = synthesis_task(
+        findings=[{
+            "claim": "Vendor A supports SCIM provisioning.",
+            "excerpt": "Our platform implements SCIM 2.0 ...",
+            "source_url": "https://vendor-a.example/docs/scim",
+            "published": "2026-05-02",
+        }],
+        criteria=["provisioning", "MFA options", "audit logging"],
+    )
+
+common_mistakes:
+  - mistake: "Assuming the subagent can see what the coordinator already found."
+    fix: "Subagents start fresh. Put the complete findings into the Task prompt."
+  - mistake: "Passing findings as a prose summary."
+    fix: "Pass structured objects that keep claim, excerpt, URL/document, page and date together, so citations survive."
+  - mistake: "Spawning independent subagents one per coordinator turn."
+    fix: "Emit all independent Task calls in a single response so they run in parallel."
+  - mistake: "Forgetting to give the coordinator the Task tool."
+    fix: "Add 'Task' to the coordinator's allowedTools; without it the coordinator can't spawn subagents."
+  - mistake: "Writing the coordinator prompt as a rigid step-by-step script."
+    fix: "State goals and quality criteria so the coordinator and subagents can adapt to what they find."
+
+exam_tips:
+  - "'The subagent ignores earlier results' → the context wasn't passed in the Task prompt. Options that rely on automatic inheritance or shared memory are wrong."
+  - "'Citations lost after synthesis' → pass structured findings with metadata, not summaries."
+  - "'Pipeline is slow, subagents run one after another' → multiple Task calls in one coordinator response."
+  - "'Coordinator can't spawn subagents' → allowedTools must include 'Task'."
+
+current_docs_note: |
+  Two differences from the exam guide. (1) Claude Code v2.1.63 renamed the Task tool to "Agent";
+  "Task" still works as an alias, and exam questions use "Task". (2) In the Python Agent SDK,
+  allowed_tools auto-approves the listed tools but does not by itself restrict the agent to them.
+  To limit what a subagent can use, set AgentDefinition.tools (an allow-list) or disallowedTools.
+  Current docs also describe subagents that run in the background by default; the exam's
+  "parallel Task calls in one response" idea still applies.
+
+interview_questions:
+  - q: "Your synthesis subagent writes plausible reports with invented sources. What's the likely cause?"
+    a: "It probably never received the real findings. Subagents don't inherit the coordinator's context, so the coordinator must paste the complete findings, with source metadata, into the Task prompt. Otherwise the subagent fills gaps from general knowledge."
+  - q: "How do you make three independent research subagents run at the same time?"
+    a: "Have the coordinator emit three Task tool calls in the same response. If it emits one per turn, each waits for the previous result, so the work becomes sequential."
+  - q: "Why separate content from metadata when passing findings between agents?"
+    a: "So attribution survives each handoff. When a claim, its excerpt, URL, document name, page and date travel together as structured fields, the next agent can cite precisely. Prose summaries blur which source said what."
+
+lab:
+  title: "Explicit context and parallel Task calls"
+  exercise: EX4
+  goal: "Make a coordinator spawn two search subagents in parallel and pass their structured findings explicitly to a synthesis subagent."
+  steps:
+    - "Define AgentDefinitions for two searchers (different scopes) and a synthesizer with a minimal tool list each."
+    - "Add the spawning tool to the coordinator's allowed tools (exam name 'Task'; current SDK name 'Agent')."
+    - "Require searchers to return JSON findings with claim, excerpt, source_url or document, page and published date."
+    - "Instruct the coordinator to issue both searches in one response; confirm in the logs that both tool_use blocks appear in the same assistant message."
+    - "Have the coordinator paste all findings into the synthesizer's Task prompt. Then try a version that says only 'summarise what we found' and compare the citations."
+    - "Time the parallel run against a version that searches one subagent per turn."
+  self_check:
+    - "Can you point to the exact Task prompt text that carried the findings to the synthesizer?"
+    - "Does every claim in the final report have a source from the findings list?"
+    - "Did the two searches appear as two tool_use blocks in one assistant message?"
+  expected_result: "The explicit-context version produces a fully cited report; the 'summarise what we found' version invents or drops sources. The parallel version finishes noticeably faster."
+
+reteach:
+  analogy: |
+    Hiring a contractor through an agency: they arrive knowing nothing about your project. If you
+    say "carry on from where the last person stopped", they'll guess. Hand them the full job folder
+    – drawings, measurements, who supplied what – and they can do the work properly. And if you
+    need three rooms painted, you hire three painters for the same morning, not one per day.
+  industry_example:
+    industry: banking
+    title: "Credit memo assembly"
+    text: |
+      A bank's credit team used subagents to gather financials, industry data and collateral
+      details for a loan memo. The memo-writing subagent kept omitting the collateral valuation.
+      Its Task prompt said "use the collateral findings", but never included them. Once the
+      coordinator passed the valuation as a structured record (value, appraiser, report page,
+      date), the memo cited it correctly every time.
+  contrast:
+    tempting: "The subagent can see the coordinator's earlier work, so a short task prompt is enough."
+    correct: "Paste complete, structured findings (content plus source metadata) into the Task prompt."
+    why: "Subagents start with isolated context; anything not in the Task prompt doesn't exist for them."
+
+knowledge_check: ["Q-1.3-01", "Q-1.3-02", "Q-1.3-03"]

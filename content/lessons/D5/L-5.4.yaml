@@ -1,0 +1,224 @@
+id: L-5.4
+domain: D5
+task_statements: ["5.4"]
+order: 22
+title: "Managing context while exploring a large codebase"
+level: intermediate
+est_minutes: 25
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 5.4; Claude Code docs: context window (https://code.claude.com/docs/en/context-window.md), commands (https://code.claude.com/docs/en/commands.md), sub-agents (https://code.claude.com/docs/en/sub-agents.md)"
+last_reviewed: 2026-12-09
+prerequisites: []
+
+objectives:
+  - "Recognise context degradation in long exploration sessions."
+  - "Use scratchpad files to keep key findings across context boundaries."
+  - "Delegate verbose, specific questions to subagents and keep the main agent for coordination."
+  - "Summarise each exploration phase before starting the next, and inject that summary."
+  - "Design crash recovery with per-agent state files and a coordinator manifest; use /compact when context fills with discovery output."
+
+simple_explanation: |
+  Exploring a big, unfamiliar codebase produces a lot of output: Grep hits, file reads, directory
+  listings. All of it lands in the context window. After a while you see **context degradation**:
+  Claude starts giving inconsistent answers and talks about "the typical pattern" instead of the
+  specific classes it found an hour ago.
+
+  Five habits keep exploration sharp:
+
+  1. **Scratchpad files.** Ask Claude to write key findings to a file (e.g. `NOTES.md`): entry
+     points, important classes, open questions. It re-reads the file for later questions. Files
+     survive when the conversation is summarised or restarted.
+  2. **Subagents for specific questions.** "Find all test files" or "trace the refund flow
+     dependencies" can each go to a subagent. It does the noisy searching in **its own context**
+     and returns a short summary. The main agent keeps the big picture.
+  3. **Summarise between phases.** Before phase 2, write down what phase 1 found and give that
+     summary to the new subagents as their starting context.
+  4. **Crash recovery.** Each agent saves its state to a known location. A **manifest** lists
+     those files. On restart, the coordinator loads the manifest and puts the saved findings into
+     each agent's prompt, so nobody starts from zero.
+  5. **/compact.** In Claude Code, `/compact` summarises the conversation so far to free space.
+     Use it when the context is full of verbose discovery output you no longer need verbatim.
+
+why_it_matters: |
+  Legacy-code exploration is where long sessions are most common and context runs out fastest.
+  Degraded answers are dangerous because they sound plausible: "this probably follows the usual
+  repository pattern" can send a developer the wrong way. Persisted findings, delegation and
+  recovery plans keep answers specific and stop a crash from wiping hours of work.
+
+how_claude_uses_it: |
+  Claude only knows what is in its current context. A scratchpad file turns earlier discoveries
+  into something it can read again on demand. A subagent runs in a separate context window, so
+  hundreds of lines of search output never reach the main conversation; only the summary does.
+  After `/compact`, the conversation is replaced by a summary, but files on disk (the scratchpad,
+  the manifest) are still there to re-read.
+
+key_concepts:
+  - term: "Context degradation"
+    definition: "In long sessions, answers become inconsistent and generic ('typical patterns') instead of citing specific findings from earlier."
+  - term: "Scratchpad file"
+    definition: "A file where the agent records key findings and open questions, and re-reads them for later questions."
+  - term: "Subagent delegation"
+    definition: "Sending a specific, verbose investigation to a subagent with its own context; only a summary returns to the main agent."
+  - term: "State manifest"
+    definition: "A file listing each agent's saved state location and status, loaded by the coordinator on resume to restore findings."
+  - term: "/compact"
+    definition: "Claude Code command that summarises the conversation so far to free context space."
+
+business_scenario:
+  industry: enterprise_it
+  title: "Mapping a legacy identity-management platform"
+  text: |
+    An enterprise IT team had to add MFA enforcement to a 15-year-old identity-management platform
+    with 3,000 files and almost no documentation. One engineer explored it in a single long Claude
+    Code session. By the afternoon, answers about the session-token classes had turned vague, and
+    a laptop restart lost the morning's findings. The second attempt used a NOTES.md scratchpad,
+    sent 'find every place passwords are validated' and 'list all test files for the auth module'
+    to subagents, and summarised each phase into the notes before the next. Each subagent saved
+    its findings to a state file listed in a manifest. When the session was interrupted again,
+    the work resumed from the manifest in minutes.
+
+diagram:
+  kind: graphviz
+  caption: "The main agent coordinates; subagents absorb verbose output; findings and state live in files."
+  source: |
+    digraph G {
+      rankdir=LR;
+      main   [label="Main agent\n(high-level map)"];
+      s1     [label="Subagent:\nfind all test files"];
+      s2     [label="Subagent:\ntrace refund flow"];
+      notes  [label="Scratchpad\nNOTES.md"];
+      state  [label="Per-agent\nstate files"];
+      man    [label="Manifest"];
+      main -> s1 [label="question"];
+      main -> s2 [label="question"];
+      s1 -> main [label="summary"];
+      s2 -> main [label="summary"];
+      main -> notes [label="record findings"];
+      s1 -> state;
+      s2 -> state;
+      state -> man;
+      man -> main [label="load on resume"];
+    }
+
+implementation: |
+  1. **Start a scratchpad.** Tell Claude: "Record entry points, key classes, and open questions in
+     NOTES.md. Check NOTES.md before answering questions about the architecture."
+  2. **Split the exploration into specific questions** and delegate each to a subagent (in
+     Claude Code, the built-in Explore subagent suits read-only discovery).
+  3. **After each phase, summarise** the findings into the scratchpad and pass that summary to
+     the next phase's subagents as initial context.
+  4. **Persist agent state:** each agent writes its findings and status to a known path; the
+     coordinator maintains a manifest of those paths.
+  5. **On resume or crash,** load the manifest and inject each agent's saved findings into its
+     prompt, with a note of which files are already done.
+  6. **When the window fills with old discovery output,** run `/compact` (optionally with focus
+     instructions) once the key findings are safely in the scratchpad.
+
+code:
+  language: python
+  caption: "Per-agent state files plus a manifest for crash recovery (illustrative)."
+  runnable: false
+  source: |
+    import json
+    from datetime import datetime, timezone
+    from pathlib import Path
+
+    STATE_DIR = Path(".exploration")
+    MANIFEST = STATE_DIR / "manifest.json"
+
+    def load_manifest() -> dict:
+        if MANIFEST.exists():
+            return json.loads(MANIFEST.read_text())
+        return {"agents": {}}
+
+    def save_agent_state(agent: str, findings: list[str], done_files: list[str],
+                         open_questions: list[str], status: str) -> None:
+        STATE_DIR.mkdir(exist_ok=True)
+        path = STATE_DIR / f"{agent}.json"
+        path.write_text(json.dumps({"findings": findings, "done_files": done_files,
+                                    "open_questions": open_questions}, indent=2))
+        manifest = load_manifest()
+        manifest["agents"][agent] = {"state_file": str(path), "status": status,
+                                     "updated": datetime.now(timezone.utc).isoformat()}
+        MANIFEST.write_text(json.dumps(manifest, indent=2))
+
+    def resume_prompt(agent: str, task: str) -> str:
+        """Prompt for a restarted agent: the saved state is injected, not re-discovered."""
+        entry = load_manifest()["agents"].get(agent)
+        if not entry:
+            return task
+        state = json.loads(Path(entry["state_file"]).read_text())
+        return (
+            f"{task}\n\n"
+            f"## Findings so far (status: {entry['status']})\n- " + "\n- ".join(state["findings"]) +
+            "\n\n## Already analysed (do not re-read unless they changed)\n- " + "\n- ".join(state["done_files"]) +
+            "\n\n## Open questions\n- " + "\n- ".join(state["open_questions"])
+        )
+
+common_mistakes:
+  - mistake: "Running a whole multi-hour exploration in one context and trusting late answers."
+    fix: "Record findings in a scratchpad file and have Claude consult it; split the work into phases."
+  - mistake: "Doing every verbose search in the main conversation."
+    fix: "Delegate specific questions to subagents so only summaries reach the main context."
+  - mistake: "Running /compact before key findings are written down."
+    fix: "Save findings to the scratchpad first; compaction summarises the conversation and details can be lost."
+  - mistake: "Relying on the crashed session's history to resume."
+    fix: "Have each agent export state to a known location and rebuild prompts from a manifest."
+
+exam_tips:
+  - "'Answers now refer to typical patterns instead of the specific classes found earlier' = context degradation. Look for scratchpad files or phase summaries, not 'ask it to try harder'."
+  - "'The main context fills with search output' points to subagent delegation (or the Explore subagent) and /compact."
+  - "Crash recovery questions want structured state exports plus a manifest the coordinator loads and injects into prompts."
+  - "A larger context window or a bigger model is a common distractor; it delays degradation but doesn't fix it."
+
+current_docs_note: |
+  Current Claude Code docs: `/compact [instructions]` takes optional focus instructions for the
+  summary (e.g. `/compact focus on the auth flow`), and Claude Code also compacts automatically as
+  the context window fills. After compaction the project-root CLAUDE.md is re-injected from disk,
+  but the conversation itself is summarised, which is why findings belong in files. The guide's
+  **Task** tool for subagents is called **Agent** in current Claude Code (`Task` still works as an
+  alias).
+
+interview_questions:
+  - q: "How do you keep Claude accurate during a long exploration of a legacy codebase?"
+    a: "Have it keep a scratchpad file of key findings and consult it before answering. Delegate specific, noisy questions to subagents so only summaries come back. Summarise each phase before starting the next and inject that summary. Use /compact when old discovery output fills the window, after findings are saved."
+  - q: "A multi-agent exploration crashes halfway. How should recovery work?"
+    a: "Each agent should regularly write its findings, finished files and open questions to a known location, with a manifest listing them. On restart the coordinator loads the manifest and injects each agent's saved state into its prompt, so work continues instead of starting over."
+
+lab:
+  title: "Explore a codebase with a scratchpad and subagents"
+  goal: "Keep answers specific over a long exploration by persisting findings and delegating verbose searches."
+  steps:
+    - "Pick an unfamiliar open-source repository with a few hundred files and open it in Claude Code."
+    - "Ask Claude to keep NOTES.md with entry points, key classes and open questions, and to check it before answering architecture questions."
+    - "Delegate two specific questions to subagents, such as 'find all test files and the frameworks they use' and 'trace how a request reaches the database layer'."
+    - "Run /context to see what is filling the window, then run /compact with a focus instruction once the findings are in NOTES.md."
+    - "Ask three detailed questions about classes found early in the session and check the answers against NOTES.md."
+  self_check:
+    - "Do the late answers name specific classes and files rather than 'the usual pattern'?"
+    - "Did the subagents' raw search output stay out of the main conversation?"
+    - "Could a fresh session pick up the work from NOTES.md alone?"
+  expected_result: "After compaction, Claude still answers with the specific class and file names recorded in NOTES.md, and the main context holds summaries rather than raw search output."
+
+reteach:
+  analogy: |
+    A detective on a long case doesn't rely on memory. They pin findings to an evidence board,
+    send officers to check specific leads and report back briefly, and keep a case file so a
+    colleague can take over if they fall ill. Scratchpad, subagents and manifest are the board,
+    the officers and the case file.
+  industry_example:
+    industry: insurance
+    title: "Understanding a legacy policy-administration system"
+    text: |
+      An insurer needed to change how premiums are rounded in a decades-old policy-administration
+      system. Early in the session Claude found the exact rating classes, but two hours later it
+      described a 'typical calculation service'. The team restarted with a scratchpad of rating
+      classes and rounding call sites, delegated 'list every caller of the rounding helper' to a
+      subagent, and wrote phase summaries into the scratchpad. Later answers named the right
+      classes again.
+  contrast:
+    tempting: "Keep going in one long session and switch to a model with a bigger context window."
+    correct: "Persist findings in scratchpad files, delegate verbose questions to subagents, summarise between phases and compact when needed."
+    why: "More room only delays degradation; files and delegation keep the important findings available."
+
+knowledge_check: ["Q-5.4-01", "Q-5.4-02", "Q-5.4-03"]

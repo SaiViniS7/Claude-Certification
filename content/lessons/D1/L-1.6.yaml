@@ -1,0 +1,151 @@
+id: L-1.6
+domain: D1
+task_statements: ["1.6"]
+order: 17
+title: "Task decomposition: fixed prompt chains vs adaptive plans"
+level: intermediate
+est_minutes: 20
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 1.6; Anthropic prompt engineering docs (chain complex prompts)"
+last_reviewed: 2026-12-09
+prerequisites: ["L-1.2"]
+
+objectives:
+  - "Choose between a fixed prompt chain and dynamic, adaptive decomposition for a given workflow."
+  - "Split a large code review into per-file passes plus a separate cross-file integration pass."
+  - "Decompose an open-ended task by mapping structure, finding high-impact areas and building a plan that adapts."
+
+simple_explanation: |
+  Big jobs go better when you break them into smaller steps. There are two main ways to do it.
+
+  **1. Fixed prompt chain (sequential pipeline).** You know the steps in advance. Each step is a
+  focused prompt, and its output feeds the next. Use this when the work is **predictable** and
+  has several known aspects.
+  *Example:* a pull-request review. Step 1: review each file on its own for local bugs. Step 2: run
+  one **integration pass** over all files for cross-file problems (a changed function signature, data
+  passed between modules). Reviewing 14 files in one giant prompt spreads attention thin: some files
+  get deep comments, others get almost none, and findings can contradict each other. That is
+  **attention dilution**.
+
+  **2. Dynamic, adaptive decomposition.** You *don't* know the steps in advance. The plan is built
+  from what you discover, and it changes as you go. Use this for **open-ended investigation**.
+  *Example:* "add comprehensive tests to this legacy codebase". A good approach:
+  1. **Map the structure** (modules, entry points, existing tests).
+  2. **Find the high-impact areas** (money calculations, code that changes often, code with no tests).
+  3. **Make a prioritised plan**, then **adapt it** when you discover dependencies – e.g. you need to
+     add a seam before a module can be tested.
+
+  Quick test: *Could you write the full list of steps before starting?* If yes, chain. If the next
+  step depends on what you find, decompose dynamically.
+
+why_it_matters: |
+  Choosing the wrong pattern is expensive. A rigid chain on an open-ended task wastes effort on
+  low-value areas and can't react to surprises. An open-ended agent on a predictable review gives
+  inconsistent coverage. The exam presents a workflow and asks which decomposition fits, or why a
+  single-pass review gives uneven results.
+
+how_claude_uses_it: |
+  Claude does its best work on a focused task with the relevant context. A per-file pass gives it
+  one file to concentrate on; the integration pass gives it summaries and interfaces from all
+  files, so it can reason about how they connect. In adaptive work, Claude uses tools to explore,
+  writes or updates a plan, and picks the next subtask based on what it just learned.
+
+key_concepts:
+  - term: "Prompt chaining"
+    definition: "A fixed sequence of focused prompts where each step's output feeds the next. Best for predictable work."
+  - term: "Dynamic decomposition"
+    definition: "Subtasks are created from intermediate findings, and the plan adapts as you learn. Best for open-ended work."
+  - term: "Attention dilution"
+    definition: "Quality drops unevenly when too much material is handled in one pass."
+  - term: "Integration pass"
+    definition: "A separate review step that looks only at cross-file issues such as interfaces and data flow."
+  - term: "High-impact areas"
+    definition: "The parts of a system where work pays off most: critical logic, frequent changes, missing coverage."
+
+business_scenario:
+  industry: enterprise_it
+  title: "Uneven reviews and a stalled test project"
+  text: |
+    A company's platform team had two problems. First, Claude reviewed large pull requests in one
+    pass; on a 20-file change it gave detailed comments on the first few files, little on the rest,
+    and flagged a pattern as a bug in one file while approving it in another. They switched to a
+    chain: one pass per file, then an integration pass with each file's summary and changed
+    interfaces. Second, a "write tests for the legacy billing service" task kept generating tests
+    for trivial getters. They changed it to an adaptive plan: map modules, rank them by business
+    impact and change frequency, test the top three, and re-plan when a dependency blocked testing.
+    Review comments became consistent and test effort went to the riskiest code.
+
+diagram:
+  kind: graphviz
+  caption: "Predictable work uses a fixed chain; open-ended work builds and revises its plan."
+  source: |
+    digraph G {
+      rankdir=TB;
+      task  [label="New task"];
+      q     [label="Can you list all\nsteps up front?", shape=diamond];
+      f1    [label="Chain: per-file\nlocal passes"];
+      f2    [label="Integration pass\n(cross-file)"];
+      map   [label="Map structure"];
+      rank  [label="Rank high-impact areas"];
+      plan  [label="Prioritised plan"];
+      learn [label="Discover dependency\n→ revise plan"];
+      task -> q;
+      q -> f1 [label="yes"];
+      f1 -> f2;
+      q -> map [label="no"];
+      map -> rank -> plan -> learn;
+      learn -> plan;
+    }
+
+implementation: |
+  1. **Classify the task**: predictable with known aspects, or open-ended investigation?
+  2. **For predictable reviews**, build a chain: per-file prompts for local issues, then one
+     integration prompt fed with each file's summary and changed interfaces.
+  3. **For open-ended work**, start with a mapping step (structure, entry points, existing tests).
+  4. **Rank areas by impact** (business criticality, change frequency, coverage gaps) and plan the top items.
+  5. **Re-plan after each step**: record discoveries (blocked dependencies, hidden coupling) and adjust the order.
+  6. **Keep outputs structured** between steps so the next step gets exactly what it needs.
+
+common_mistakes:
+  - mistake: "Reviewing a large multi-file change in one prompt."
+    fix: "Split into per-file passes plus a separate integration pass to avoid attention dilution."
+  - mistake: "Fixing uneven reviews by switching to a model with a bigger context window."
+    fix: "More room doesn't fix diluted attention. Focused passes do."
+  - mistake: "Giving an open-ended task a rigid, alphabetical file-by-file script."
+    fix: "Map first, rank by impact, then follow a plan that adapts to what you discover."
+  - mistake: "Running only per-file passes."
+    fix: "Add the integration pass; local passes can't see problems that span files."
+
+exam_tips:
+  - "'Inconsistent depth across files' or 'contradictory findings in one PR' → per-file passes plus an integration pass."
+  - "'Add tests to a legacy codebase' or 'investigate an unfamiliar system' → dynamic decomposition: map, prioritise, adapt."
+  - "Distractors: bigger context window, asking developers to split PRs, running the same single pass several times and voting."
+
+interview_questions:
+  - q: "When do you use prompt chaining instead of letting an agent plan dynamically?"
+    a: "When the steps are known in advance and the work has predictable aspects, like reviewing each file and then checking cross-file integration. Dynamic planning suits open-ended tasks where the next step depends on what you just discovered."
+  - q: "How would you approach 'add comprehensive tests to this legacy codebase'?"
+    a: "Don't start writing tests file by file. First map the structure and existing tests, then rank areas by business impact, change frequency and missing coverage. Plan the top items, and revise the plan as dependencies or testability problems turn up."
+  - q: "Why does a single-pass review of 15 files give uneven results?"
+    a: "Attention gets diluted across too much material, so some files get thorough review and others superficial comments, and findings can contradict each other. Per-file passes give consistent depth; a separate integration pass covers cross-file issues."
+
+reteach:
+  analogy: |
+    Building a house from a standard plan is a fixed chain: foundation, frame, roof, finishing –
+    each stage inspected on its own, then a final walk-through to check that everything fits
+    together. Renovating an old house is different: you open a wall, find old wiring, and the
+    plan changes. You survey first, fix the riskiest problems first, and re-plan as you go.
+  industry_example:
+    industry: insurance
+    title: "Policy-wording review vs fraud investigation"
+    text: |
+      An insurer reviews new policy wordings with a fixed chain: each section is checked against
+      the style and legal checklist, then one pass checks cross-references and definitions across
+      sections. Fraud investigations use adaptive decomposition: start from the claim, map linked
+      parties and payments, follow the most suspicious link, and re-plan as new connections appear.
+  contrast:
+    tempting: "Give the whole job to one big prompt, or one fixed script, whatever the task."
+    correct: "Chain focused passes for predictable work; map, prioritise and adapt for open-ended work."
+    why: "Predictable work benefits from consistent focused steps; open-ended work needs a plan that responds to discoveries."
+
+knowledge_check: ["Q-1.6-01", "Q-1.6-02", "Q-1.6-03"]

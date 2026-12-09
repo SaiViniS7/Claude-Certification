@@ -1,0 +1,240 @@
+id: L-5.1
+domain: D5
+task_statements: ["5.1"]
+order: 19
+title: "Keeping critical facts alive in long conversations"
+level: intermediate
+est_minutes: 25
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 5.1; Anthropic docs: Messages API (conversation history), tool use (tool_result blocks)"
+last_reviewed: 2026-12-09
+prerequisites: []
+
+objectives:
+  - "Explain why progressive summarisation loses amounts, dates and what the customer said they expect."
+  - "Keep transactional facts in a persistent 'case facts' block that is sent with every request."
+  - "Trim verbose tool results to the fields the task needs before they pile up in context."
+  - "Order aggregated inputs so key findings come first, with clear section headers, to reduce the lost-in-the-middle effect."
+
+simple_explanation: |
+  The Claude API is **stateless**. Claude does not remember the last request. To keep a conversation
+  coherent, your code sends the **whole conversation history** with every new request.
+
+  In a long support chat that history grows fast. Teams often shrink it by summarising older turns.
+  That is called **progressive summarisation**, and it has a hidden cost. "Customer disputes a
+  $412.50 charge from 3 March and expects the refund before Friday" quietly becomes "customer has a
+  billing issue". The exact numbers, dates and promises are the first things to go.
+
+  Two more things hurt long contexts:
+
+  - **Lost in the middle.** Models handle the start and the end of a long input most reliably.
+    Details buried in the middle are more likely to be missed.
+  - **Tool-result bloat.** One lookup can return 40+ fields when the task needs 5. Every lookup
+    stays in the history, so irrelevant data crowds out what matters.
+
+  The fixes are simple:
+
+  1. Keep a **case facts block**: amounts, dates, IDs, statuses and customer expectations, stored
+     by your code and sent in every prompt. It is never summarised.
+  2. **Trim tool results** to the relevant fields before adding them to the history.
+  3. Put a **key-findings summary first** in long aggregated inputs and use **explicit section
+     headers** for the details.
+  4. Ask upstream agents for **structured data** (key facts, sources, dates), not long prose.
+
+why_it_matters: |
+  A support agent that forgets the refund amount, or promises a date the customer never agreed to,
+  causes real harm: wrong refunds, repeated questions and angry customers. In multi-agent systems
+  the same problem appears when a downstream agent gets a huge, unordered pile of text and misses
+  the finding in the middle. The exam tests whether you protect critical facts by design, not by
+  hoping the model notices them.
+
+how_claude_uses_it: |
+  Claude reasons over exactly what is in the request: the system prompt, the message history and
+  the tool results. It cannot recover a number that a summary dropped. When a case facts block
+  sits in the system prompt with a clear header, Claude sees the authoritative values on every
+  turn. Trimmed tool results and headed sections make the important parts easy to find, which
+  plays to the model's strengths at the start and end of long inputs.
+
+key_concepts:
+  - term: "Progressive summarisation"
+    definition: "Repeatedly replacing older turns with shorter summaries. Saves space but tends to drop exact values, dates and customer expectations."
+  - term: "Case facts block"
+    definition: "A structured list of transactional facts (IDs, amounts, dates, statuses, expectations) kept by your code and included in every prompt, outside the summarised history."
+  - term: "Lost in the middle"
+    definition: "The tendency of models to process the start and end of long inputs more reliably than the middle."
+  - term: "Tool-result trimming"
+    definition: "Keeping only the fields a task needs from a tool's output before it is added to the conversation."
+
+business_scenario:
+  industry: banking
+  title: "Card-dispute agent that forgot the amount"
+  text: |
+    A bank's card-dispute agent handled long chats where customers raised two or three disputed
+    charges at once. To save room, the team summarised every ten turns. Reviewers found that late
+    in long chats the agent quoted the wrong amount for the second dispute and forgot that the
+    customer wanted a provisional credit before payday. Each transaction lookup also returned 46
+    fields, of which the dispute flow used six. The team added a per-dispute case facts block
+    (transaction ID, merchant, amount, date, status, customer expectation) to the system prompt,
+    trimmed lookups to the six fields, and kept summaries only for small talk. Wrong-amount errors
+    stopped in the next review cycle.
+
+diagram:
+  kind: graphviz
+  caption: "Facts are extracted into a block that bypasses summarisation; tool results are trimmed before they enter the history."
+  source: |
+    digraph G {
+      rankdir=LR;
+      tool    [label="Tool result\n(46 fields)"];
+      trim    [label="Trim to\n6 relevant fields"];
+      facts   [label="Case facts block\n(IDs, amounts, dates,\nexpectations)"];
+      history [label="Conversation history\n(older turns may be\nsummarised)"];
+      prompt  [label="Next request:\nsystem prompt + facts\n+ full history"];
+      claude  [label="Claude"];
+      tool -> trim;
+      trim -> facts;
+      trim -> history;
+      facts -> prompt;
+      history -> prompt;
+      prompt -> claude;
+    }
+
+implementation: |
+  1. **List the facts that must never drift.** For support: customer ID, order or transaction IDs,
+     amounts, dates, statuses, and what the customer said they expect.
+  2. **Store them in code, not in the chat.** Update a case facts structure every time a tool
+     returns or the customer states a new fact. Keep one entry per issue in multi-issue chats.
+  3. **Inject the block into every request** under a clear header (e.g. `## CASE FACTS`), in the
+     system prompt or at the top of the latest user turn.
+  4. **Trim tool output** to an allow-list of fields before you add the tool_result to history.
+  5. **Send the full history** on each request. If you must summarise, summarise only turns whose
+     facts are already in the block.
+  6. **For aggregated inputs** (many subagent reports), put a key-findings summary first and give
+     each detailed section a header. Ask upstream agents for structured facts with dates and sources.
+
+code:
+  language: python
+  caption: "Trim tool results and send a case facts block with every request (illustrative)."
+  runnable: false
+  source: |
+    import os
+    import json
+    import anthropic
+
+    client = anthropic.Anthropic()
+
+    # The lookup returns 40+ fields; the dispute flow needs only these.
+    DISPUTE_FIELDS = ("transaction_id", "merchant", "amount", "currency", "posted_date", "status")
+
+    case_facts = {"customer_id": None, "disputes": {}}   # one entry per disputed transaction
+
+    def trim(raw: dict) -> dict:
+        return {k: raw.get(k) for k in DISPUTE_FIELDS}
+
+    def record_fact(txn: dict) -> None:
+        entry = case_facts["disputes"].setdefault(txn["transaction_id"], {})
+        entry.update(txn)                                  # exact values, never paraphrased
+
+    def system_prompt() -> str:
+        return (
+            "You help card customers dispute transactions.\n\n"
+            "## CASE FACTS (authoritative; use these exact values)\n"
+            + json.dumps(case_facts, indent=2)
+            + "\n\n## RULES\nQuote amounts and dates only from CASE FACTS."
+        )
+
+    messages = []                                          # full history, sent every time
+
+    def run_turn(user_text: str, tools: list, backend) -> str:
+        messages.append({"role": "user", "content": user_text})
+        while True:
+            response = client.messages.create(
+                model=os.environ["MODEL_ID"],
+                max_tokens=1024,
+                system=system_prompt(),                    # rebuilt each call with fresh facts
+                tools=tools,
+                messages=messages,
+            )
+            messages.append({"role": "assistant", "content": response.content})
+            if response.stop_reason != "tool_use":
+                return "".join(b.text for b in response.content if b.type == "text")
+            results = []
+            for block in response.content:
+                if block.type == "tool_use" and block.name == "lookup_transaction":
+                    slim = trim(backend.lookup_transaction(**block.input))
+                    record_fact(slim)
+                    results.append({"type": "tool_result", "tool_use_id": block.id,
+                                    "content": json.dumps(slim)})
+            messages.append({"role": "user", "content": results})
+
+common_mistakes:
+  - mistake: "Summarising the whole history, including the turns that hold amounts and dates."
+    fix: "Extract those facts into a case facts block first. Summaries then only cover turns with nothing exact to lose."
+  - mistake: "Appending full tool responses (every field) to the conversation."
+    fix: "Trim each result to an allow-list of fields the workflow uses before adding it to the history."
+  - mistake: "Sending only the latest user message to save space."
+    fix: "The API is stateless. Send the full (or carefully condensed) history every time, plus the case facts block."
+  - mistake: "Concatenating ten subagent reports in arrival order with no structure."
+    fix: "Lead with a key-findings summary and give each report a header, so nothing important sits unlabelled in the middle."
+
+exam_tips:
+  - "If a scenario says the agent 'forgot the amount' or 'misquoted the date' late in a long chat, look for a persistent case facts block outside the summarised history."
+  - "'Each lookup returns 40+ fields' is a signal for trimming tool results to the relevant fields."
+  - "Findings from the middle of a long aggregated input being missed points to lost-in-the-middle: key findings first plus section headers. 'Tell the model to read carefully' is the distractor."
+  - "Watch for 'summarise more often' or 'drop older turns'. Both make the loss of exact facts worse."
+
+interview_questions:
+  - q: "Our support agent gets amounts wrong late in long conversations. What would you change?"
+    a: "I'd stop relying on the conversation itself to hold exact facts. Code extracts IDs, amounts, dates, statuses and customer expectations into a case facts block that goes into every prompt and is never summarised. I'd also trim tool results to the fields the workflow needs, so the history stays small and focused."
+  - q: "A synthesis agent receives 15 subagent reports and keeps missing findings from reports 6 to 10. Why, and what's the fix?"
+    a: "That's the lost-in-the-middle effect: models are most reliable at the start and end of long inputs. Put a short key-findings summary at the top, give each report an explicit header, and ask upstream agents to return structured key facts with sources instead of long prose."
+
+lab:
+  title: "Protect case facts in a long multi-issue chat"
+  goal: "Show that summarisation loses exact facts, then fix it with a case facts block and trimmed tool results."
+  steps:
+    - "Write a fake lookup_transaction tool that returns 40 fields per transaction (most of them irrelevant, such as terminal IDs and internal codes)."
+    - "Script a 20-turn chat in which the customer raises three disputes with different amounts, dates and expectations."
+    - "Version A: summarise the history every 6 turns and pass full tool results. At the end ask 'What amount and date are we disputing for the second charge, and what did I ask for?'"
+    - "Version B: keep a case facts block (one entry per dispute) in the system prompt, trim tool results to 6 fields, and send the full history."
+    - "Run both versions several times and record how often each answer is exactly right."
+  starter_code:
+    language: python
+    caption: "Starter: a fake lookup that returns far more than the task needs."
+    runnable: false
+    source: |
+      import random
+
+      def lookup_transaction(transaction_id: str) -> dict:
+          base = {
+              "transaction_id": transaction_id, "merchant": "Example Store",
+              "amount": "412.50", "currency": "USD", "posted_date": "2026-03-03", "status": "posted",
+          }
+          noise = {f"internal_field_{i}": random.randint(0, 9999) for i in range(34)}
+          return {**base, **noise}
+  self_check:
+    - "Does every request include the case facts block, rebuilt from code rather than from the model's memory?"
+    - "Is each tool result trimmed before it is added to the messages list?"
+    - "Does version B answer the final question with the exact amount, date and expectation every time?"
+  expected_result: "Version A sometimes gives a vague or wrong amount or forgets the customer's expectation. Version B answers exactly, and the history is much smaller."
+
+reteach:
+  analogy: |
+    Think of a long phone call where you take notes on a napkin and keep rewriting them shorter.
+    By the end, "refund 412.50 by Friday" has become "refund". A good call-centre agent instead
+    keeps a case card on the desk with the exact numbers, and only the chit-chat gets condensed.
+    The case facts block is that card.
+  industry_example:
+    industry: insurance
+    title: "Motor claim chat with three linked items"
+    text: |
+      A motor insurer's claims assistant handled a claim with a windscreen, a hire car and a
+      towing invoice. After summarisation, it told the customer the excess was 250 when the policy
+      said 150, and forgot the hire car end date. The fix was a claim facts block per item (item,
+      amount, date, status, customer expectation) sent with every request, plus trimming the
+      policy lookup from 60 fields to the 8 the claim flow uses.
+  contrast:
+    tempting: "Summarise the conversation more often so the context stays small."
+    correct: "Move exact facts into a case facts block sent every turn, trim tool results, and summarise only what has nothing exact to lose."
+    why: "Summaries compress precisely the details (numbers, dates, promises) that must stay exact."
+
+knowledge_check: ["Q-5.1-01", "Q-5.1-02", "Q-5.1-03"]

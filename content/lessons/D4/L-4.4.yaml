@@ -1,0 +1,200 @@
+id: L-4.4
+domain: D4
+task_statements: ["4.4"]
+order: 4
+title: "Validation, retry and feedback loops for extraction"
+level: intermediate
+est_minutes: 30
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 4.4; Pydantic documentation (model validation)"
+last_reviewed: 2026-12-09
+prerequisites: ["L-4.3"]
+
+objectives:
+  - "Validate extracted records with code (for example Pydantic) for meaning, not just shape."
+  - "Build a retry that sends back the document, the failed output and the exact errors."
+  - "Recognise when a retry can't help because the information isn't in the source."
+  - "Add self-check fields such as calculated_total and conflict_detected."
+
+simple_explanation: |
+  A schema makes sure the output has the right shape. **Validation** checks whether the values make
+  sense: do the line items add up to the total? Is the date in the past? Does the account number
+  have the right format?
+
+  When validation fails, don't just ask again with the same prompt – you'll often get the same
+  mistake. Use a **feedback loop**. Send Claude:
+
+  1. the **original document**,
+  2. the **extraction that failed**, and
+  3. the **specific errors** ("line items sum to 1,180.00 but total is 1,280.00").
+
+  With concrete errors, Claude can look again at the right part of the document and correct itself.
+  Cap the number of retries (for example 2), then send the record to a person.
+
+  Know when retrying is pointless: if the document simply **doesn't contain** the value, no number of
+  retries will find it. The right result is `null` (or "unclear") plus a flag – not a guess.
+
+  Two useful extra fields:
+
+  - **Self-check fields** – ask for `stated_total` *and* `calculated_total`, and a `conflict_detected`
+    flag. Disagreements become visible instead of hidden.
+  - **detected_pattern** – for classifiers, record which rule or pattern triggered a finding. Later
+    you can see which patterns cause false positives.
+
+why_it_matters: |
+  In finance and insurance, a confident wrong number is worse than no number. Validation catches
+  errors before they reach a ledger, and targeted retries fix many of them automatically. The exam
+  tests whether you know what makes a retry effective and when to stop retrying.
+
+how_claude_uses_it: |
+  Claude corrects well when it gets precise, specific feedback in the conversation. A message that
+  quotes the failed field and the rule it broke points its attention to the right place in the
+  document. Generic feedback ("that was wrong, try again") gives it nothing to work with.
+
+key_concepts:
+  - term: "Semantic validation"
+    definition: "Code checks on meaning: sums, ranges, formats, cross-field consistency."
+  - term: "Feedback retry"
+    definition: "A retry that includes the source, the failed output and the specific validation errors."
+  - term: "Self-check fields"
+    definition: "Extra output fields (e.g. calculated_total, conflict_detected) that expose inconsistencies."
+  - term: "detected_pattern"
+    definition: "A field recording which pattern triggered a finding, used later to analyse false positives."
+
+business_scenario:
+  industry: insurance
+  title: "Medical invoice extraction for health claims"
+  text: |
+    A health insurer extracts provider, treatment codes and amounts from medical invoices. About 6% of
+    records failed a Pydantic check that line amounts must sum to the invoice total. The first retry
+    just repeated the prompt and fixed almost none. The new retry sent the invoice, the failed JSON
+    and the message "lines sum to 412.50; total field says 421.50 – re-read the totals section". It
+    fixed most failures in one round. The rest were invoices with a missing or illegible total. Those
+    are now returned with total: null and conflict_detected: true and go to a claims handler.
+
+diagram:
+  kind: graphviz
+  caption: "Retry with specific errors, a cap, and a human route for what can't be fixed."
+  source: |
+    digraph G {
+      extract [label="Extract (tool schema)"];
+      validate [label="Validate in code\n(Pydantic rules)"];
+      ok [label="Store record"];
+      retry [label="Retry with: document +\nfailed output + exact errors"];
+      human [label="Human review\n(value absent / still failing)"];
+      extract -> validate;
+      validate -> ok [label="pass"];
+      validate -> retry [label="fail, tries < 2"];
+      retry -> validate;
+      validate -> human [label="fail, tries = 2"];
+    }
+
+implementation: |
+  1. Write a Pydantic model with field types plus validators for business rules (sums, ranges, formats).
+  2. Extract, then validate. On success, store.
+  3. On failure, build a retry message containing the original document, the failed JSON and each error message.
+  4. Retry at most N times (2 is common).
+  5. If it still fails – or the error shows the value is missing from the source – store null plus a flag and route it to review.
+  6. Log detected_pattern / error types so you can improve prompts where failures cluster.
+
+code:
+  language: python
+  caption: "Validation with Pydantic and a feedback retry (illustrative)."
+  runnable: false
+  source: |
+    from decimal import Decimal
+    from pydantic import BaseModel, ValidationError, model_validator
+
+    class Line(BaseModel):
+        description: str
+        amount: Decimal
+
+    class Invoice(BaseModel):
+        provider: str
+        lines: list[Line]
+        stated_total: Decimal | None
+        calculated_total: Decimal
+        conflict_detected: bool
+
+        @model_validator(mode="after")
+        def totals_agree(self):
+            line_sum = sum(l.amount for l in self.lines)
+            if line_sum != self.calculated_total:
+                raise ValueError(f"lines sum to {line_sum}, calculated_total says {self.calculated_total}")
+            if self.stated_total is not None and self.stated_total != self.calculated_total and not self.conflict_detected:
+                raise ValueError("stated_total differs from calculated_total but conflict_detected is false")
+            return self
+
+    def extract_with_retry(document: str, max_retries: int = 2):
+        messages = [{"role": "user", "content": document}]
+        for attempt in range(max_retries + 1):
+            raw = call_extraction_tool(messages)          # returns the tool_use input dict
+            try:
+                return Invoice.model_validate(raw), None
+            except ValidationError as exc:
+                errors = "; ".join(e["msg"] for e in exc.errors())
+                messages += [
+                    {"role": "assistant", "content": f"Extraction: {raw}"},
+                    {"role": "user", "content": f"Validation failed: {errors}. Re-read the document and correct only these fields. "
+                                                 "If a value is not in the document, use null and set conflict_detected."},
+                ]
+        return None, errors                                  # route to human review
+
+common_mistakes:
+  - mistake: "Retrying with the identical prompt after a validation failure."
+    fix: "Send the document, the failed output and the specific errors so the model knows what to fix."
+  - mistake: "Retrying many times on a value that isn't in the document."
+    fix: "Recognise 'information absent' errors: return null with a flag and route to review."
+  - mistake: "Only validating the JSON shape."
+    fix: "Validate business rules in code: sums, ranges, formats and cross-field consistency."
+
+exam_tips:
+  - "The effective retry contains three things: the original document, the failed extraction and the specific validation errors."
+  - "If an option says 'retry until it succeeds' for missing data, it's wrong: retries can't create information that isn't there."
+  - "calculated_total vs stated_total and conflict_detected are the self-check pattern the exam expects."
+
+interview_questions:
+  - q: "Design a retry strategy for an extraction pipeline."
+    a: "Validate each record with code-level business rules. On failure, retry with the original document, the failed output and the exact error messages, capped at two attempts. If it still fails, or the error shows the data is missing from the source, store null with a conflict flag and route it to a human. Track error types to improve the prompt over time."
+  - q: "What's the point of asking the model for both a stated and a calculated total?"
+    a: "It turns a hidden inconsistency into an explicit one. If the document's stated total disagrees with the sum of the lines, the model reports both and sets conflict_detected, so code can route it instead of silently trusting either number."
+
+lab:
+  title: "Add a validation-retry loop to the invoice extractor"
+  exercise: EX3
+  goal: "Catch semantic errors with Pydantic and fix them with a targeted retry, while sending unfixable cases to review."
+  steps:
+    - "Take the extractor from lesson 4.3 and add calculated_total and conflict_detected to the schema."
+    - "Write a Pydantic model with a validator that checks the line sum equals calculated_total."
+    - "Create one invoice with a typo in the total, and one with no total at all."
+    - "Implement a retry that sends the document, the failed JSON and the validation errors, capped at 2 attempts."
+    - "Print which records were fixed by retry and which were routed to review."
+  self_check:
+    - "The typo invoice is either fixed or comes back with conflict_detected true and both totals shown."
+    - "The no-total invoice returns stated_total: null and is not retried endlessly."
+    - "Your retry message quotes the specific error, not just 'try again'."
+  expected_result: |
+    Records that break a rule get one or two targeted retries. Most typo-style mismatches are
+    resolved or clearly flagged. Records with genuinely missing data finish quickly with null values,
+    a conflict flag and a review route.
+
+reteach:
+  analogy: |
+    When a manager returns an expense report with "wrong, redo it", the employee guesses what to
+    change. When it comes back with "taxi on 4 May is listed as 45 but the receipt says 54", the fix
+    takes a minute. If the receipt is lost, no amount of redoing helps – it needs an exception
+    process. Feedback retries work the same way.
+  industry_example:
+    industry: banking
+    title: "Trade confirmation matching"
+    text: |
+      A bank extracts trade details from counterparty confirmations and validates notional amount ×
+      price against the stated consideration. On a mismatch, the retry quotes both numbers and asks the
+      model to re-read the economics section. Confirmations missing the settlement date come back with
+      null and go straight to the operations team.
+  contrast:
+    tempting: "When validation fails, call the model again with the same prompt (maybe a few times)."
+    correct: "Retry with the document, the failed output and the exact errors; stop and route to a person when the data isn't there."
+    why: "Specific feedback tells the model what to fix; repeating the prompt usually repeats the mistake."
+
+knowledge_check: ["Q-4.4-01", "Q-4.4-02", "Q-4.4-03"]

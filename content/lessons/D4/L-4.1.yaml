@@ -1,0 +1,176 @@
+id: L-4.1
+domain: D4
+task_statements: ["4.1"]
+order: 1
+title: "Explicit criteria: precise prompts that cut false positives"
+level: beginner
+est_minutes: 20
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 4.1; Anthropic prompt engineering docs (be clear and direct)"
+last_reviewed: 2026-12-09
+prerequisites: []
+
+objectives:
+  - "Explain why vague instructions such as 'be conservative' don't reduce false positives."
+  - "Rewrite a review prompt with categorical criteria: what to report and what to skip."
+  - "Define severity levels with concrete examples so ratings stay consistent."
+  - "Decide when to switch off a noisy finding category while you fix its prompt."
+
+simple_explanation: |
+  Claude follows the instructions it is given, and it fills any gap with its own judgment.
+  If you ask it to "find problems in this code" or "only report high-confidence issues", it has
+  to guess what *you* count as a problem and what *you* mean by confident. Those guesses vary from
+  run to run, so you get noise: style nitpicks, harmless patterns flagged as bugs, and real issues
+  buried among them.
+
+  The fix is to replace vague wording with **explicit, categorical criteria**:
+
+  - **What to report:** a short list of named categories, e.g. "SQL built by string concatenation
+    from request data", "a money amount stored as float".
+  - **What to skip:** the things you *don't* want, e.g. "naming and formatting – the linter handles
+    those", "TODO comments".
+  - **How to rate severity:** each level defined with a concrete code example, so "high" means the
+    same thing every time.
+
+  Telling Claude to "be conservative" or "only report what you're sure of" sounds helpful but
+  doesn't change what it looks for. It may just report fewer things at random. Precision comes from
+  saying *which* things count.
+
+why_it_matters: |
+  False positives are expensive. When reviewers learn that most comments from an automated reviewer
+  are noise, they stop reading all of them, including the accurate ones. One noisy category can
+  destroy trust in the whole tool. That's why the exam stresses precision, and why a common fix is
+  to temporarily disable a high-false-positive category while you rewrite its criteria.
+
+how_claude_uses_it: |
+  Claude treats the system prompt as the job description. A prompt that names categories, gives
+  examples of each, and lists exclusions gives the model a decision rule it can apply the same way
+  on every file. Modern Claude models follow instructions precisely, so they do what you *say*
+  rather than what you meant. Explicit criteria take advantage of that; vague wording leaves
+  room to guess.
+
+key_concepts:
+  - term: "False positive"
+    definition: "A reported issue that isn't really a problem. High rates make people ignore the tool."
+  - term: "Categorical criteria"
+    definition: "A named list of the exact issue types to report (and to skip), instead of a general instruction."
+  - term: "Severity rubric"
+    definition: "Definitions of each severity level, each with a concrete example, so ratings are consistent."
+  - term: "Category disabling"
+    definition: "Turning off one noisy finding type while its criteria are fixed, to protect trust in the rest."
+
+business_scenario:
+  industry: banking
+  title: "Automated review for a payments service"
+  text: |
+    A retail bank runs Claude Code in CI to review every pull request on its card-payments service.
+    The first prompt said "review for bugs and security issues; be conservative". Developers got
+    15–20 comments per PR, mostly about variable names and missing docstrings, and started merging
+    without reading them. A real issue – a refund amount parsed into a float – was missed in the
+    noise. The team rewrote the prompt with five named categories (injection, float money
+    arithmetic, missing idempotency keys on payment calls, secrets in code, unchecked external
+    responses). They added an explicit "do not report" list and a severity rubric with one code
+    example per level. Comments dropped to 1–3 per PR and developers read them again.
+
+diagram:
+  kind: graphviz
+  caption: "Vague prompts leave the decision to guesswork; explicit criteria give a repeatable rule."
+  source: |
+    digraph G {
+      rankdir=LR;
+      vague [label="'Review for bugs.\nBe conservative.'"];
+      guess [label="Model guesses\nwhat counts"];
+      noise [label="Inconsistent findings\n+ false positives"];
+      crit  [label="Report: 5 named categories\nSkip: style, TODOs\nSeverity: example per level"];
+      rule  [label="Same decision rule\non every file"];
+      prec  [label="Few, trusted findings"];
+      vague -> guess -> noise;
+      crit -> rule -> prec;
+    }
+
+implementation: |
+  1. **Collect real output.** Run the current prompt on 20–30 recent PRs and label each finding:
+     true positive or false positive, and which category.
+  2. **Find the noisy categories.** If one category is mostly false positives, disable it in the
+     prompt now so the remaining findings regain trust.
+  3. **Write the report list.** Name each category you want, with a one-line definition and a tiny
+     example.
+  4. **Write the skip list.** Name what to ignore and why (e.g. "formatting – enforced by the linter").
+  5. **Define severity with examples.** One code snippet per level.
+  6. **Re-run on the same PRs** and compare false-positive rates per category before re-enabling anything.
+
+code:
+  language: python
+  caption: "A review prompt with explicit categories, exclusions and a severity rubric (illustrative)."
+  runnable: false
+  source: |
+    import os
+    import anthropic
+
+    REVIEW_SYSTEM_PROMPT = """You review pull requests for a card-payments service.
+
+    Report ONLY these categories:
+    1. injection: SQL or shell commands built from request data by string concatenation.
+    2. float_money: monetary amounts stored or calculated as float instead of Decimal / integer minor units.
+    3. missing_idempotency: calls to the payment gateway without an idempotency key.
+    4. secret_in_code: API keys, passwords or tokens written in source files.
+    5. unchecked_response: an external API response used without checking its status.
+
+    Do NOT report: naming, formatting, missing docstrings, TODO comments, test style.
+    These are handled by the linter or are out of scope for this review.
+
+    Severity:
+    - high: exploitable or loses money. Example: amount = float(request.json["amount"])
+    - medium: wrong under realistic conditions. Example: retrying a charge without an idempotency key.
+    - low: risky but currently unreachable. Example: unchecked response in a disabled feature flag path.
+
+    If nothing matches a category, say "No findings." Do not invent issues to be helpful."""
+
+    client = anthropic.Anthropic()          # reads ANTHROPIC_API_KEY or an `ant auth login` profile
+    response = client.messages.create(
+        model=os.environ["MODEL_ID"],        # model ids live in config, never in content
+        max_tokens=2000,
+        system=REVIEW_SYSTEM_PROMPT,
+        messages=[{"role": "user", "content": open("pr.diff").read()}],
+    )
+    print(response.content[0].text)
+
+common_mistakes:
+  - mistake: "Adding 'be conservative' or 'only report high-confidence issues' to reduce noise."
+    fix: "Name the categories to report and to skip. Confidence wording doesn't change what the model looks for."
+  - mistake: "Leaving a noisy category on while you tune the prompt."
+    fix: "Disable it temporarily so the accurate categories keep the team's trust, then re-enable it after measuring."
+  - mistake: "Defining severity with adjectives only ('serious', 'minor')."
+    fix: "Give each level a concrete code example from your own codebase."
+
+exam_tips:
+  - "If an answer option says 'tell the model to be more conservative / only report confident findings', it is usually the distractor. Look for the option with explicit categories."
+  - "'Developers stopped trusting the reviewer' points to false positives in some categories; the fix is precise criteria plus temporarily disabling the noisy category."
+
+interview_questions:
+  - q: "Our AI code reviewer produces lots of comments that developers ignore. How would you fix it?"
+    a: "Measure first: label a sample of findings by category and true/false positive. Disable the categories with high false-positive rates so trust recovers. Then rewrite the prompt with explicit report and skip lists and a severity rubric that has a code example per level. Re-run on the same sample before turning categories back on."
+  - q: "Why doesn't 'only report issues you're confident about' work?"
+    a: "Because it doesn't tell the model what counts as an issue. The model's notion of confidence isn't calibrated to your team's standards, so the result is still inconsistent. Explicit categories give it a decision rule it can apply the same way every time."
+
+reteach:
+  analogy: |
+    Think of hiring a new auditor and saying "check the branch, but don't be too picky". Every
+    auditor would come back with a different list. Hand them a checklist instead – "cash count
+    matches ledger, vault log signed, no shared passwords; ignore decor and filing style" – and
+    they all report the same things. Explicit criteria are the checklist.
+  industry_example:
+    industry: insurance
+    title: "Claims-notes quality check"
+    text: |
+      An insurer asked Claude to "flag problems in adjusters' claim notes, conservatively". It flagged
+      spelling, tone and abbreviations, and adjusters ignored it. The rewritten prompt listed four
+      categories – missing date of loss, coverage decision with no policy clause cited, payment amount
+      that differs from the estimate, and personal data pasted into free text. It also said to skip
+      spelling, tone and abbreviations. Flags became rare and were acted on.
+  contrast:
+    tempting: "Add 'be conservative and only report high-confidence findings' to the prompt."
+    correct: "List exactly which categories to report and which to skip, with a severity example for each level."
+    why: "Confidence wording leaves the definition of an issue up to the model; categories define it."
+
+knowledge_check: ["Q-4.1-01", "Q-4.1-02", "Q-4.1-03"]

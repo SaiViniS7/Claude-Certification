@@ -1,0 +1,121 @@
+id: SUPP-01
+domain: SUPP
+order: 0
+title: "The Claude ecosystem: where each piece fits"
+level: beginner
+est_minutes: 15
+source_type: supplementary
+reference: "Anthropic product documentation (platform.claude.com, code.claude.com, modelcontextprotocol.io)"
+last_reviewed: 2026-12-09
+prerequisites: []
+
+objectives:
+  - "Name the main ways to use Claude: the apps, the Claude API, Claude Code, the Agent SDK and MCP."
+  - "Pick the right surface for a simple, an agentic and a developer-tooling use case."
+  - "Explain why model choice is a trade-off between capability, speed and cost."
+
+simple_explanation: |
+  "Claude" is a family of AI models made by Anthropic. You can reach those models in several ways,
+  and the exam assumes you know which one fits which job:
+
+  - **Claude apps** (web, desktop, mobile) – chat with Claude directly. Good for people, not for
+    building systems.
+  - **Claude API (Messages API)** – your code sends messages and gets replies. This is the base for
+    any application: classification, extraction, chatbots, pipelines.
+  - **Claude Code** – an agentic coding tool that runs in your terminal, IDE or CI. It reads and edits
+    files, runs commands and follows project instructions in `CLAUDE.md`.
+  - **Claude Agent SDK** – the same agent machinery as Claude Code, as a library, so you can build
+    your own agents with tools, subagents, hooks and sessions.
+  - **Model Context Protocol (MCP)** – an open standard for connecting Claude to tools and data
+    (databases, ticket systems, file stores) through "MCP servers".
+
+  Models come in tiers: larger ones are more capable, smaller ones are faster and cheaper. Specific
+  model names change often, so this app keeps them in configuration, not in lessons.
+
+why_it_matters: |
+  Architecture questions start with "which surface?". A support agent with tools points to the Agent
+  SDK and MCP. A CI review job points to Claude Code in non-interactive mode. A one-shot
+  classification points to a single Messages API call. Knowing the map makes the rest of the course
+  easier to place.
+
+how_claude_uses_it: |
+  Every surface ends in the same thing: a request to a Claude model with a system prompt, messages and
+  optional tools. Claude Code and the Agent SDK add an agent loop around it. MCP is how tools and data
+  are plugged into that loop.
+
+key_concepts:
+  - term: "Messages API"
+    definition: "The core HTTP API: send a list of messages (plus system prompt and tools), receive Claude's reply."
+  - term: "Claude Code"
+    definition: "Anthropic's agentic coding tool for the terminal, IDE and CI, configured with CLAUDE.md and settings."
+  - term: "Agent SDK"
+    definition: "A library that exposes Claude Code's agent loop, tools, subagents, hooks and sessions to your own code."
+  - term: "MCP"
+    definition: "Model Context Protocol: an open standard for connecting models to external tools and data through servers."
+
+business_scenario:
+  industry: enterprise_it
+  title: "Three teams, three surfaces"
+  text: |
+    At a large company, the service desk wants a bot that resets passwords and checks ticket status –
+    an Agent SDK agent with MCP servers for the identity system and the ticketing tool. The finance team
+    wants invoices sorted into cost centres overnight – plain Messages API calls in a batch. The
+    platform team wants every pull request reviewed – Claude Code running non-interactively in CI. Same
+    models, three different surfaces.
+
+diagram:
+  kind: graphviz
+  caption: "One model family, several ways in. MCP plugs tools and data into the agentic surfaces."
+  source: |
+    digraph G {
+      models [label="Claude models"];
+      api [label="Messages API"];
+      apps [label="Claude apps"];
+      code [label="Claude Code"];
+      sdk [label="Agent SDK"];
+      mcp [label="MCP servers\n(tools & data)"];
+      apps -> models; api -> models; code -> api; sdk -> api;
+      mcp -> code; mcp -> sdk;
+    }
+
+implementation: |
+  1. Write down what the system must do and who uses it.
+  2. If it's one request → one answer, start with the Messages API.
+  3. If it must take several steps with tools on its own, use the Agent SDK (or Claude Code for coding work).
+  4. If it needs company systems, expose them as MCP servers rather than hard-wiring each integration.
+  5. Choose the model tier by testing: the smallest one that meets your quality bar.
+
+common_mistakes:
+  - mistake: "Building a custom agent loop for a task that needs a single API call."
+    fix: "Use the simplest surface that works; add agents only when the task needs autonomous multi-step tool use."
+  - mistake: "Hard-coding a model name throughout the codebase."
+    fix: "Keep model IDs in configuration so upgrades are a one-line change."
+
+exam_tips:
+  - "This lesson is background: the exam doesn't test product history or model comparisons, but scenario questions assume you know which surface fits."
+
+interview_questions:
+  - q: "How do Claude Code and the Agent SDK relate?"
+    a: "The Agent SDK exposes the same agent loop, built-in tools, subagents, hooks and sessions that power Claude Code, as a library. Claude Code is a ready-made coding agent; the SDK lets you build your own agents for other domains."
+  - q: "What problem does MCP solve?"
+    a: "It standardises how tools and data sources are connected to models. Instead of writing a custom integration for every app and every system, a system is exposed once as an MCP server and any MCP-capable client can use it."
+
+reteach:
+  analogy: |
+    Think of a bank. The vault (the models) is the same, but customers reach it through a branch
+    counter (the apps), an API for fintech partners (the Messages API), a staff back-office system
+    (Claude Code) and a toolkit for building new services (the Agent SDK). Standard connectors to other
+    systems are like MCP.
+  industry_example:
+    industry: insurance
+    title: "Picking surfaces at an insurer"
+    text: |
+      An insurer uses a Messages API call to classify incoming emails, an Agent SDK agent with MCP
+      servers for the policy and claims systems to handle simple claims end to end, and Claude Code in CI
+      to review changes to its pricing code.
+  contrast:
+    tempting: "Use a full agent framework for every Claude feature."
+    correct: "Match the surface to the task: one call, an agent, or a coding tool, with MCP for integrations."
+    why: "Agents add cost and complexity that simple tasks don't need."
+
+knowledge_check: ["Q-SUPP-01-01", "Q-SUPP-01-02"]

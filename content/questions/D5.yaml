@@ -1,0 +1,467 @@
+# D5 Context Management & Reliability – original practice questions (not official exam questions).
+questions:
+  # ---------------------------------------------------------------- 5.1
+  - id: Q-5.1-01
+    domain: D5
+    task_statements: ["5.1"]
+    topic: "Progressive summarisation risks"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.1"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A banking support agent shortens long chats by summarising older turns. Which information is most likely to be lost or blurred by these summaries?"
+    options:
+      - {key: A, text: "Exact amounts, dates and what the customer said they expect to happen."}
+      - {key: B, text: "The general topic of the conversation, such as 'card dispute'."}
+      - {key: C, text: "The instructions in the system prompt."}
+      - {key: D, text: "The list of tools the agent is allowed to call."}
+    correct: [A]
+    explanation: "Summaries keep the gist and drop precise details. Numbers, dates and customer expectations are exactly what gets condensed into vague phrases, so they need a separate case facts block."
+    option_explanations:
+      A: "Correct. Progressive summarisation turns '$412.50 from 3 March, refund before Friday' into 'billing issue', losing the exact facts."
+      B: "The broad topic is what summaries usually keep well; it's the precise details inside the topic that disappear."
+      C: "The system prompt is sent separately on every request and isn't part of the summarised turns, so it isn't at risk here."
+      D: "Tool definitions are passed with each request in the tools parameter, not stored in the summarised conversation history."
+    hint: "Summaries are good at the gist. What do they tend to round off?"
+
+  - id: Q-5.1-02
+    domain: D5
+    task_statements: ["5.1"]
+    topic: "Lost in the middle"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.1"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "An IT operations agent combines twelve monitoring reports into one long input before writing an incident summary. Findings from reports near the middle of the input are often missing from the summary. What change is most likely to fix this?"
+    options:
+      - {key: A, text: "Put a short key-findings summary at the start of the input and give each report an explicit section header."}
+      - {key: B, text: "Add 'read every report carefully and do not skip anything' to the prompt."}
+      - {key: C, text: "Increase max_tokens so the summary has more room."}
+      - {key: D, text: "Shuffle the order of the reports on each run so no report is always in the middle."}
+    correct: [A]
+    explanation: "Models process the start and end of long inputs most reliably. Leading with the key findings and labelling each section makes important content easy to find wherever it sits."
+    option_explanations:
+      A: "Correct. A findings-first summary plus explicit headers directly counters the lost-in-the-middle position effect."
+      B: "Telling the model to be careful doesn't change how it processes position in a long input; the middle content is still easy to miss."
+      C: "max_tokens limits the length of the output. The problem is what the model notices in the input, not room to write."
+      D: "Shuffling only moves which reports get missed from run to run; it makes results inconsistent instead of complete."
+    hint: "Which parts of a long input does the model handle most reliably?"
+
+  - id: Q-5.1-03
+    domain: D5
+    task_statements: ["5.1"]
+    topic: "Case facts and tool-result trimming"
+    type: multi_select
+    difficulty: certification
+    scenario: S1
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.1; scenario 1"
+    last_reviewed: 2026-12-09
+    stem: "Your support agent handles long chats where customers raise several orders at once. Late in these chats it quotes the wrong refund amount for the second order and forgets the delivery date the customer asked for. Older turns are summarised every eight messages, and each lookup_order call returns 45 fields, of which returns processing uses 6. Which TWO changes best address the problem? (Select 2)"
+    options:
+      - {key: A, text: "Keep a per-order case facts block (order ID, amount, dates, status, customer expectation) in every prompt, outside the summarised history."}
+      - {key: B, text: "Trim lookup_order results to the returns-relevant fields before adding them to the conversation."}
+      - {key: C, text: "Summarise every four messages instead of eight so the history stays shorter."}
+      - {key: D, text: "Add 'pay close attention to amounts and dates' to the system prompt."}
+      - {key: E, text: "Send only the last five messages with each request to keep the context small."}
+    correct: [A, B]
+    select_count: 2
+    explanation: "Exact facts must live outside the summarised history so they can't drift, and trimming tool output stops 39 irrelevant fields per lookup from crowding the context."
+    option_explanations:
+      A: "Correct. A case facts block keeps exact amounts, dates and expectations in every request, untouched by summarisation."
+      B: "Correct. Trimming each lookup to the 6 relevant fields stops irrelevant data piling up and burying the facts that matter."
+      C: "Summarising more often compresses the history even harder, so amounts and dates are lost sooner, not later."
+      D: "An attention instruction can't restore a number that a summary already dropped from the context."
+      E: "The API is stateless; dropping older turns removes the facts from the request entirely and breaks coherence."
+    hint: "One change protects the facts from summarisation; the other stops the context filling with noise."
+
+  # ---------------------------------------------------------------- 5.2
+  - id: Q-5.2-01
+    domain: D5
+    task_statements: ["5.2"]
+    topic: "Escalation triggers"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.2"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "An insurance support agent must decide when to hand a conversation to a human. Which of these is a reliable escalation trigger?"
+    options:
+      - {key: A, text: "The customer explicitly asks to speak to a person."}
+      - {key: B, text: "The customer's messages contain angry or negative words."}
+      - {key: C, text: "The agent rates its own confidence below 7 out of 10."}
+      - {key: D, text: "The conversation has gone on for more than ten turns."}
+    correct: [A]
+    explanation: "An explicit request for a human is one of the three reliable triggers, along with policy exceptions or gaps and no meaningful progress. It should be honoured immediately."
+    option_explanations:
+      A: "Correct. An explicit request for a human should be honoured straight away, without first investigating."
+      B: "Sentiment shows how the customer feels, not how complex the case is; many angry customers have simple issues the agent can fix."
+      C: "Self-reported confidence is poorly calibrated, so the agent can be confident on exactly the cases it gets wrong."
+      D: "Conversation length isn't a policy-based trigger; a long chat may still be making progress on a simple issue."
+    hint: "Think about which signal comes straight from the customer and leaves no room for interpretation."
+
+  - id: Q-5.2-02
+    domain: D5
+    task_statements: ["5.2"]
+    topic: "Multiple customer matches"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.2"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A bank's chat agent calls get_customer with the name 'J. Smith' and gets three matching customers. What should the agent do next?"
+    options:
+      - {key: A, text: "Ask the customer for an additional identifier, such as the account number or date of birth."}
+      - {key: B, text: "Choose the customer whose account had the most recent activity."}
+      - {key: C, text: "Show the customer the three addresses on file and ask which one is theirs."}
+      - {key: D, text: "Escalate to a human immediately because the case is ambiguous."}
+    correct: [A]
+    explanation: "Multiple matches call for clarification, not heuristics. Asking for another identifier resolves the ambiguity without guessing or exposing other customers' data."
+    option_explanations:
+      A: "Correct. An extra identifier pins down the right customer reliably and reveals nothing about the other matches."
+      B: "Picking by recent activity is a heuristic guess; it can open the wrong account and act on someone else's money."
+      C: "Listing the other matches' addresses discloses other customers' personal data to whoever is in the chat."
+      D: "Ambiguity the customer can resolve with one more detail isn't an escalation trigger; escalating wastes human time."
+    hint: "The agent doesn't know enough yet. Who can supply the missing detail safely?"
+
+  - id: Q-5.2-03
+    domain: D5
+    task_statements: ["5.2"]
+    topic: "Policy gaps"
+    type: mcq
+    difficulty: certification
+    scenario: S1
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.2; scenario 1"
+    last_reviewed: 2026-12-09
+    stem: "A customer politely asks your support agent to refund the difference because a competitor now sells the same item for less. Your refund policy covers price drops on your own site within 14 days but says nothing about competitor prices. The customer is calm and has not asked for a human. What should the agent do?"
+    options:
+      - {key: A, text: "Escalate to a human, because the policy is silent on competitor price matching."}
+      - {key: B, text: "Apply the own-site price-drop rule by analogy and process the refund."}
+      - {key: C, text: "Decline the request, since competitor matching is not listed in the policy."}
+      - {key: D, text: "Check the agent's self-reported confidence and approve the refund if it is high."}
+    correct: [A]
+    explanation: "A request the policy doesn't address is a policy gap. The agent has no authority to invent a rule either way, so this is a correct escalation even though the customer is calm."
+    option_explanations:
+      A: "Correct. Policy gaps and exceptions are escalation triggers regardless of the customer's mood; a human with authority decides."
+      B: "Extending a rule by analogy means the agent is making policy it was never given, which may create unauthorised refunds."
+      C: "Declining is also an invented decision; silence in the policy isn't the same as a prohibition."
+      D: "Self-reported confidence is poorly calibrated and doesn't give the agent authority to decide an uncovered case."
+    hint: "Does the written policy actually answer this request, in either direction?"
+
+  # ---------------------------------------------------------------- 5.3
+  - id: Q-5.3-01
+    domain: D5
+    task_statements: ["5.3"]
+    topic: "Empty results vs access failures"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.3"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "A subagent queries the asset database for servers running an old OS version. The query runs without error but finds no matching servers. How should the subagent report this to the coordinator?"
+    options:
+      - {key: A, text: "As a successful query with zero results, clearly different from an error."}
+      - {key: B, text: "As an error, so the coordinator knows to retry the query."}
+      - {key: C, text: "With a generic 'search unavailable' status."}
+      - {key: D, text: "By returning nothing at all, since there is nothing to report."}
+    correct: [A]
+    explanation: "A query that ran and found nothing is a valid answer. Reporting it as a successful empty result lets the coordinator trust it, while true access failures are reported separately as errors."
+    option_explanations:
+      A: "Correct. A valid empty result means the search worked; marking it as success with zero results keeps it distinct from failures."
+      B: "Calling it an error triggers pointless retries and makes the coordinator doubt an answer that is actually correct."
+      C: "'Search unavailable' wrongly says the source couldn't be reached, and hides that the query really completed."
+      D: "Returning nothing leaves the coordinator unable to tell whether the subagent finished, failed or found no matches."
+    hint: "Did the search work? Then what kind of answer is 'nothing found'?"
+
+  - id: Q-5.3-02
+    domain: D5
+    task_statements: ["5.3"]
+    topic: "Local recovery and partial results"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.3"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "A document-analysis subagent processes 20 policy documents for a coordinator. One document repeatedly times out while loading. Which handling is best?"
+    options:
+      - {key: A, text: "Retry that document locally a few times; if it still fails, return the 19 results plus a structured error for the failed one with what was tried."}
+      - {key: B, text: "Stop the analysis and raise the exception to the top-level handler so nothing incomplete is produced."}
+      - {key: C, text: "Skip the failed document and report the job as fully successful with 19 results."}
+      - {key: D, text: "Send each timeout straight to the coordinator without retrying, so it can decide every time."}
+    correct: [A]
+    explanation: "Subagents should recover transient failures locally and propagate only what they can't fix, together with partial results and what was attempted, so the coordinator can decide what to do."
+    option_explanations:
+      A: "Correct. Local retry handles the transient case; the structured error plus 19 partial results gives the coordinator what it needs."
+      B: "Killing the workflow throws away 19 good results because of one transient failure, which is an anti-pattern."
+      C: "Reporting full success hides the missing document, so later steps treat incomplete coverage as complete."
+      D: "Escalating every transient blip floods the coordinator with errors the subagent could have resolved itself."
+    hint: "Who should handle a transient failure first, and what should travel up if that fails?"
+
+  - id: Q-5.3-03
+    domain: D5
+    task_statements: ["5.3"]
+    topic: "Silent failures and coverage gaps"
+    type: multi_select
+    difficulty: certification
+    scenario: S3
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.3; scenario 3"
+    last_reviewed: 2026-12-09
+    stem: "Your research system produced a report stating 'no recent enforcement actions' on a regulatory topic. The logs show the legal-database subagent received a permission error, caught it and returned an empty list marked as success. Which TWO changes should you make? (Select 2)"
+    options:
+      - {key: A, text: "Make the subagent return a structured error with failure type, attempted query and partial results, distinct from a valid empty result."}
+      - {key: B, text: "Require the synthesis output to annotate coverage gaps, stating which topic areas lack sources and why."}
+      - {key: C, text: "Make the coordinator terminate the whole workflow whenever any subagent reports a failure."}
+      - {key: D, text: "Retry the permission error five times with exponential backoff before returning."}
+      - {key: E, text: "Tell the synthesis agent to avoid making any statements about the absence of information."}
+    correct: [A, B]
+    select_count: 2
+    explanation: "The root cause is a failure disguised as an empty success. Structured errors let the coordinator recover, and coverage annotations stop the report presenting missing data as a finding."
+    option_explanations:
+      A: "Correct. Distinguishing an access failure from an empty result lets the coordinator retry elsewhere or flag the gap instead of believing 'nothing found'."
+      B: "Correct. Coverage annotations tell readers which conclusions rest on unavailable sources, so absence isn't stated as fact."
+      C: "Terminating everything on one failure discards the other subagents' valid work, which is the opposite anti-pattern."
+      D: "A permission error isn't transient; retrying it five times wastes time and still ends in the same failure."
+      E: "This hides a symptom; the synthesis agent still can't tell real empty results from failures without structured errors."
+    hint: "One fix is in what the subagent returns; the other is in what the final report admits."
+
+  # ---------------------------------------------------------------- 5.4
+  - id: Q-5.4-01
+    domain: D5
+    task_statements: ["5.4"]
+    topic: "Scratchpad files"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.4"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "During a long exploration of a legacy codebase, you ask Claude to keep a NOTES.md scratchpad file. What is the main purpose of this file?"
+    options:
+      - {key: A, text: "To persist key findings so Claude can re-read them after context is summarised or a new session starts."}
+      - {key: B, text: "To give Claude a larger context window for the rest of the session."}
+      - {key: C, text: "To share the team's coding standards with every developer through version control."}
+      - {key: D, text: "To store the complete raw output of every search so nothing is ever lost."}
+    correct: [A]
+    explanation: "Scratchpad files hold key findings outside the conversation. Claude consults them for later questions, which counters context degradation and survives compaction or restarts."
+    option_explanations:
+      A: "Correct. Findings written to a file survive context boundaries, so later answers can cite the specific classes found earlier."
+      B: "A file doesn't enlarge the context window; it moves important findings somewhere Claude can read again when needed."
+      C: "Team-wide standards belong in project CLAUDE.md; a scratchpad records findings from one exploration."
+      D: "Dumping raw output recreates the bloat problem; the scratchpad should hold concise key findings and open questions."
+    hint: "What happens to earlier discoveries when the conversation gets summarised?"
+
+  - id: Q-5.4-02
+    domain: D5
+    task_statements: ["5.4"]
+    topic: "Context degradation"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.4"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "Three hours into exploring an insurer's policy-administration code, Claude answers 'this probably follows the usual service-layer pattern' instead of naming the PremiumCalculator classes it found earlier. What is the best response?"
+    options:
+      - {key: A, text: "Treat it as context degradation: record key findings in a scratchpad file and have Claude consult it, starting the next phase from a summary."}
+      - {key: B, text: "Lower the temperature so Claude stops making up generic answers."}
+      - {key: C, text: "Ask Claude to think harder and double-check its answer in the same session."}
+      - {key: D, text: "Switch to plan mode for the rest of the exploration."}
+    correct: [A]
+    explanation: "Vague 'typical pattern' answers in a long session are the signature of context degradation. Persisting findings and resetting from a summary brings back the specific facts."
+    option_explanations:
+      A: "Correct. A scratchpad plus phase summaries puts the specific findings back in front of Claude instead of buried in a crowded context."
+      B: "Temperature affects randomness, not the fact that earlier findings are now buried or summarised away in a long context."
+      C: "The same degraded context is still in play, so asking for more effort doesn't bring the lost specifics back."
+      D: "Plan mode helps design changes before editing; it doesn't fix findings being lost in an overfull context."
+    hint: "Long session, vague answers, specifics forgotten: what is the name of this pattern?"
+
+  - id: Q-5.4-03
+    domain: D5
+    task_statements: ["5.4"]
+    topic: "Delegation and crash recovery"
+    type: mcq
+    difficulty: certification
+    scenario: S4
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.4; scenario 4"
+    last_reviewed: 2026-12-09
+    current_docs_note: "The guide calls the subagent-spawning tool 'Task'; current Claude Code calls it 'Agent' (Task still works as an alias). The answer is the same."
+    stem: "Your developer-productivity agent is mapping a 2,500-file legacy billing system. It must find all test files, trace refund-flow dependencies and catalogue database access. The main agent's context fills with Grep and Read output, and last week a crash lost three hours of findings. Which design best fixes both problems?"
+    options:
+      - {key: A, text: "Spawn subagents for each specific question that return summaries, and have each agent export state to a known location listed in a manifest the coordinator loads and injects on resume."}
+      - {key: B, text: "Have the main agent read every file once at the start so it has the full picture before answering anything."}
+      - {key: C, text: "Use a model with a larger context window and keep a single agent doing all the exploration."}
+      - {key: D, text: "After a crash, resume the same session so the earlier tool results are restored automatically."}
+    correct: [A]
+    explanation: "Subagents keep verbose discovery out of the main context, and structured state exports with a manifest let the coordinator restore findings into prompts after a crash."
+    option_explanations:
+      A: "Correct. Delegation isolates noisy output, and manifests plus state files make recovery a reload instead of a re-exploration."
+      B: "Reading all files upfront fills the context even faster and gives no protection against losing work in a crash."
+      C: "A bigger window only delays degradation and does nothing to save findings when the process crashes."
+      D: "Resuming relies on stale tool results and the crashed session's state; a fresh start with injected saved state is more reliable."
+    hint: "You need one fix for context bloat and one for losing work. Which option covers both?"
+
+  # ---------------------------------------------------------------- 5.5
+  - id: Q-5.5-01
+    domain: D5
+    task_statements: ["5.5"]
+    topic: "Aggregate accuracy masking"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.5"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "A claims extraction system is 97% accurate overall. Why is this number alone not enough to justify removing human review?"
+    options:
+      - {key: A, text: "The overall figure can hide much lower accuracy on specific document types or fields."}
+      - {key: B, text: "Automation is only allowed once accuracy reaches 100%."}
+      - {key: C, text: "Accuracy must be measured by the model itself, not by human labelling."}
+      - {key: D, text: "97% is too low for any automated system, so the model must be replaced."}
+    correct: [A]
+    explanation: "A small weak segment barely moves an average. Accuracy has to be checked per document type and per field before review is reduced."
+    option_explanations:
+      A: "Correct. 97% overall can mean 99% on typed forms and 75% on handwritten ones; the average hides the weak segment."
+      B: "No real system reaches 100%; the goal is meeting the target in every segment, not perfection."
+      C: "The model's own view of its accuracy is exactly what needs checking; human-labelled data is the reference."
+      D: "97% may be fine for some segments; the issue is not knowing where the 3% of errors are concentrated."
+    hint: "What could be hiding inside an average?"
+
+  - id: Q-5.5-02
+    domain: D5
+    task_statements: ["5.5"]
+    topic: "Calibrating confidence thresholds"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.5"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A bank's document extractor outputs a confidence score for each field. How should the team decide which confidence level sends a field to human review?"
+    options:
+      - {key: A, text: "Compare the scores with outcomes on a labelled validation set and choose a threshold per field where observed accuracy meets the target."}
+      - {key: B, text: "Use 0.9 for every field, since a 0.9 score means the model is 90% likely to be right."}
+      - {key: C, text: "Tell the model to report confidence only when it is sure, and review fields with no score."}
+      - {key: D, text: "Set the threshold so the review queue exactly matches reviewer capacity, whatever the accuracy."}
+    correct: [A]
+    explanation: "Raw confidence scores aren't calibrated. Thresholds should come from labelled data, per field, so 'above threshold' really means 'accurate enough'."
+    option_explanations:
+      A: "Correct. Calibration on a labelled validation set turns raw scores into thresholds that match measured accuracy for each field."
+      B: "Model confidence isn't a true probability; a 0.9 score can mean 70% accuracy on one field and 99% on another."
+      C: "This still relies on the model judging its own certainty, which is the uncalibrated signal you're trying to replace."
+      D: "Sizing the threshold to capacity ignores accuracy, so errors above the line go straight to downstream systems."
+    hint: "What turns a raw score into something you can trust?"
+
+  - id: Q-5.5-03
+    domain: D5
+    task_statements: ["5.5"]
+    topic: "Reducing review safely"
+    type: multi_select
+    difficulty: certification
+    scenario: S6
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.5; scenario 6"
+    last_reviewed: 2026-12-09
+    stem: "Your extraction system processes invoices, receipts, contracts and handwritten delivery notes. The team plans to stop human review for every extraction where all field confidences are 0.95 or higher. Which TWO actions should be part of this plan? (Select 2)"
+    options:
+      - {key: A, text: "Before reducing review, analyse accuracy on labelled data by document type and by field, and keep review for segments below target."}
+      - {key: B, text: "After launch, take a stratified random sample of the auto-accepted extractions from each document type for ongoing error measurement."}
+      - {key: C, text: "Review only the low-confidence extractions from now on, since high-confidence ones are known to be correct."}
+      - {key: D, text: "Have the model re-check its own high-confidence extractions in the same session before accepting them."}
+      - {key: E, text: "Use the overall accuracy across all documents as the single go/no-go measure."}
+    correct: [A, B]
+    select_count: 2
+    explanation: "Segment-level validation shows where automation is safe, and stratified sampling of auto-accepted output keeps measuring real error rates and catches new error patterns."
+    option_explanations:
+      A: "Correct. Checking each document type and field prevents a weak segment, like handwritten notes, from hiding behind a good average."
+      B: "Correct. Stratified sampling checks every document type after launch and reveals novel errors that confidence scores miss."
+      C: "High confidence isn't proof of correctness; without sampling, errors in the auto-accepted stream are never measured."
+      D: "Same-session self-review keeps the original reasoning and rarely catches its own mistakes; it's not a measurement."
+      E: "A single overall number is exactly the metric that masks poor performance on specific segments."
+    hint: "One action belongs before launch, the other keeps running after it."
+
+  # ---------------------------------------------------------------- 5.6
+  - id: Q-5.6-01
+    domain: D5
+    task_statements: ["5.6"]
+    topic: "Conflicting statistics"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.6"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "Two credible sources in a bank's research pipeline report different figures for the same market measure. What should the synthesis step do?"
+    options:
+      - {key: A, text: "Report both figures, each with its source, and note that they conflict."}
+      - {key: B, text: "Use the most recently published figure."}
+      - {key: C, text: "Average the two figures to give a single balanced number."}
+      - {key: D, text: "Keep the figure from the larger, better-known organisation."}
+    correct: [A]
+    explanation: "Conflicts between credible sources should be annotated with attribution, not resolved by an arbitrary rule. Readers can then judge, and dates or methods can explain the difference."
+    option_explanations:
+      A: "Correct. Showing both values with sources keeps the real uncertainty visible and traceable."
+      B: "Newer isn't automatically right; the sources may measure different things, and the other figure disappears."
+      C: "An average is a number neither source reported, so it creates a false figure with no source behind it."
+      D: "Reputation doesn't settle a disagreement; dropping the other credible source hides the uncertainty."
+    hint: "Should the system make the call, or show the evidence?"
+
+  - id: Q-5.6-02
+    domain: D5
+    task_statements: ["5.6"]
+    topic: "Temporal data"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.6"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "A research report on cloud adoption flags a 'contradiction': one source says 18% of firms use a technology and another says 31%. The first figure is from a 2019 survey, the second from 2024, but the report doesn't mention this. What is the most effective fix?"
+    options:
+      - {key: A, text: "Require subagents to include publication or data collection dates in their structured output."}
+      - {key: B, text: "Instruct the synthesis agent to ignore sources older than two years."}
+      - {key: C, text: "Average the two figures and report about 25%."}
+      - {key: D, text: "Tell the synthesis agent to never use the word 'contradiction'."}
+    correct: [A]
+    explanation: "Without dates, synthesis can't tell change over time from disagreement. Requiring dates in the structured output lets it describe the figures as a trend."
+    option_explanations:
+      A: "Correct. With collection dates in the records, the synthesis agent can see 18% in 2019 and 31% in 2024 as growth, not conflict."
+      B: "Dropping older sources throws away useful trend data and doesn't fix the missing dates on other claims."
+      C: "Averaging figures from different years produces a number that was never true at any point in time."
+      D: "Banning a word hides the symptom; the agent still lacks the dates it needs to interpret the figures."
+    hint: "What information would show these two numbers aren't really in conflict?"
+
+  - id: Q-5.6-03
+    domain: D5
+    task_statements: ["5.6"]
+    topic: "Claim-source mappings"
+    type: mcq
+    difficulty: certification
+    scenario: S3
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 5.6; scenario 3"
+    last_reviewed: 2026-12-09
+    stem: "Final reports from your research system contain many claims without citations, even though the web-search subagent records a URL for every result. Logs show the document-analysis subagent passes prose summaries to the synthesis subagent. What is the most effective fix?"
+    options:
+      - {key: A, text: "Require subagents to output structured claim-source records (claim, excerpt, URL or document, date) and require synthesis to preserve and merge them."}
+      - {key: B, text: "Add 'always cite your sources' to the report-generation subagent's prompt."}
+      - {key: C, text: "After the report is written, have the web-search subagent find a source for each uncited claim."}
+      - {key: D, text: "Give the synthesis subagent the raw web pages instead of summaries so it has everything."}
+    correct: [A]
+    explanation: "Attribution is lost when findings are compressed into prose. Structured claim-source mappings carried through every step keep each claim tied to its source."
+    option_explanations:
+      A: "Correct. Structured records keep the claim-to-source link through every hand-off, so synthesis can cite accurately."
+      B: "The report agent can't cite sources that were stripped out upstream; the instruction has nothing to work with."
+      C: "Finding sources after writing risks attaching sources that don't actually support the claim as stated."
+      D: "Raw pages bloat the synthesis context and still don't give it a clean, structured link from each claim to a source."
+    hint: "Where in the pipeline does the link between claim and source break?"

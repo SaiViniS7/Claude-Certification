@@ -1,0 +1,207 @@
+id: L-2.4
+domain: D2
+task_statements: ["2.4"]
+order: 10
+title: "Integrating MCP servers into Claude Code and agents"
+level: intermediate
+est_minutes: 25
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 2.4; Claude Code MCP docs (https://code.claude.com/docs/en/mcp); MCP spec (https://modelcontextprotocol.io/specification/2025-06-18/server/tools)"
+last_reviewed: 2026-12-09
+prerequisites: ["L-2.1"]
+
+objectives:
+  - "Choose project scope (.mcp.json) for shared team servers and user scope (~/.claude.json) for personal or experimental ones."
+  - "Keep secrets out of git with environment variable expansion such as ${GITHUB_TOKEN} in .mcp.json."
+  - "Explain that tools from all configured servers are discovered at connection time and available together."
+  - "Use MCP resources to expose content catalogues and cut exploratory tool calls."
+  - "Write MCP tool descriptions that stop the agent preferring weaker built-in tools, and prefer community servers for standard integrations."
+
+simple_explanation: |
+  An **MCP server** gives Claude Code (or an Agent SDK agent) extra tools and data from another system:
+  Jira, GitHub, a database, your deployment pipeline. Integrating one well comes down to four decisions.
+
+  **1. Where to configure it (scope).**
+  - **Project scope – `.mcp.json` in the repo root.** Committed to git, so every teammate gets the same
+    servers. Use it for shared team tooling.
+  - **User scope – `~/.claude.json`.** Only on your machine. Use it for personal or experimental servers.
+
+  **2. How to handle credentials.** Never commit tokens. `.mcp.json` supports **environment variable
+  expansion**: write `"Authorization": "Bearer ${JIRA_TOKEN}"` and each developer sets `JIRA_TOKEN` in
+  their own environment.
+
+  **3. What the agent sees.** When Claude Code connects, it discovers the tools of **all configured
+  servers**, from every scope, and they are available together. So a project server and your personal
+  server work side by side.
+
+  **4. Tools vs resources.** **Tools** do things (create a ticket, run a query). **Resources** expose
+  content Claude can read, such as a catalogue of database schemas, a docs index or issue summaries.
+  Showing a catalogue up front saves the agent many "let me list what exists" calls.
+
+  Two more habits: write **rich MCP tool descriptions** (what it can do and what it returns), or Claude
+  may fall back to a built-in like Grep that seems familiar. And for standard systems like Jira or GitHub,
+  **use an existing community server** rather than building your own. Save custom servers for
+  team-specific workflows.
+
+why_it_matters: |
+  Wrong scope causes the classic "it works on my machine" problem: a server set up in one developer's
+  user config never reaches the team. Committed secrets are a security incident. Thin descriptions mean
+  the expensive integration you built is never used. Getting scope, secrets and descriptions right makes
+  MCP tooling consistent, safe and actually used.
+
+how_claude_uses_it: |
+  At connection time Claude Code asks each server for its tools (and resources) and adds them to what
+  Claude can use, with names like `mcp__jira__create_issue`. Claude chooses between MCP tools and
+  built-in tools using their descriptions, just like any other tool. Resources give it a list of
+  available content it can read without first calling search or list tools.
+
+key_concepts:
+  - term: "Project scope (.mcp.json)"
+    definition: "MCP servers defined in a file at the repo root, committed to version control and shared with the team."
+  - term: "User scope (~/.claude.json)"
+    definition: "MCP servers available only to you, across your projects. For personal or experimental servers."
+  - term: "Environment variable expansion"
+    definition: "${VAR} placeholders in .mcp.json that Claude Code fills from each user's environment, so secrets stay out of git."
+  - term: "MCP resource"
+    definition: "Read-only content a server exposes (schemas, docs, issue lists) so the agent can see what exists without exploratory tool calls."
+  - term: "Community MCP server"
+    definition: "An existing, maintained server for a standard system such as Jira or GitHub. Prefer it over building your own."
+
+business_scenario:
+  industry: enterprise_it
+  title: "Platform team rolls out Jira and deployment tools to 40 developers"
+  text: |
+    A platform team at a logistics company wanted every developer's Claude Code to reach Jira and an
+    internal deployment service. The first attempt lived in one engineer's `~/.claude.json`, so nobody
+    else had it, and a later copy in `.mcp.json` contained a real API token that was committed to git.
+    The fix: a community Jira server and the internal deploy server, both in project-scoped `.mcp.json`,
+    with `${JIRA_TOKEN}` and `${DEPLOY_API_TOKEN}` placeholders. Each developer sets the variables
+    locally. The deploy server's tool descriptions were expanded to explain what it returns. It also
+    exposes the list of services as a resource. Claude stopped grepping YAML files to guess service
+    names and used the deploy tools directly.
+
+diagram:
+  kind: graphviz
+  caption: "Servers from every scope are discovered at connection time and offered together."
+  source: |
+    digraph G {
+      rankdir=LR;
+      proj  [label=".mcp.json (project)\nshared, in git\n${JIRA_TOKEN}"];
+      user  [label="~/.claude.json (user)\npersonal / experimental"];
+      env   [label="Developer's\nenvironment variables"];
+      cc    [label="Claude Code\nconnects at start"];
+      tools [label="All MCP tools\n+ resources\n+ built-in tools"];
+      env -> proj [label="expands"];
+      proj -> cc;
+      user -> cc;
+      cc -> tools;
+    }
+
+implementation: |
+  1. **Decide the scope.** Shared by the team → `.mcp.json`. Personal or experimental → user scope.
+  2. **Prefer a community server** for standard systems; build custom servers only for team-specific workflows.
+  3. **Replace every secret with `${VAR}`** in `.mcp.json` and document which variables each developer must set.
+  4. **Add the server** by editing `.mcp.json`, or with `claude mcp add --scope project …` (shared) or
+     `--scope user …` (personal).
+  5. **Write rich tool descriptions** on custom servers: capabilities, inputs, outputs, and when to use
+     them instead of built-ins like Grep.
+  6. **Expose catalogues as resources** (schemas, docs index, issue summaries).
+  7. **Check with `/mcp`** that every server connects and shows its tools.
+
+code:
+  language: json
+  caption: "Project-scoped .mcp.json with environment variable expansion – safe to commit (URLs and names are examples)."
+  runnable: false
+  source: |
+    {
+      "mcpServers": {
+        "jira": {
+          "type": "http",
+          "url": "${JIRA_MCP_URL}",
+          "headers": {
+            "Authorization": "Bearer ${JIRA_TOKEN}"
+          }
+        },
+        "deploy-tools": {
+          "type": "stdio",
+          "command": "python",
+          "args": ["tools/deploy_mcp_server.py"],
+          "env": {
+            "DEPLOY_API_TOKEN": "${DEPLOY_API_TOKEN}",
+            "DEPLOY_ENV": "${DEPLOY_ENV:-staging}"
+          }
+        }
+      }
+    }
+
+common_mistakes:
+  - mistake: "Configuring a team server in your own ~/.claude.json and expecting teammates to get it."
+    fix: "Put shared servers in project-scoped .mcp.json, committed to the repo."
+  - mistake: "Pasting an API token directly into .mcp.json."
+    fix: "Use ${VAR} expansion and have each developer set the variable in their environment."
+  - mistake: "Building a custom Jira MCP server from scratch."
+    fix: "Use an existing community server for standard integrations; reserve custom servers for team-specific workflows."
+  - mistake: "Leaving MCP tool descriptions short, then wondering why Claude uses Grep instead."
+    fix: "Describe what the MCP tool can do and what it returns, and when it beats the built-in alternative."
+
+exam_tips:
+  - "'Shared with the team via version control' → .mcp.json (project scope). 'Personal' or 'experimental' → ~/.claude.json (user scope)."
+  - "'Without committing secrets' → ${VAR} environment variable expansion in .mcp.json, not a token in the file and not a separate untracked copy of the config."
+  - "'Agent makes many exploratory calls to find what exists' → expose a content catalogue as an MCP resource."
+  - "'Agent prefers Grep over the MCP tool' → improve the MCP tool's description; don't remove built-ins."
+  - "Tools from all configured servers are available at the same time; you don't need to switch between servers."
+
+current_docs_note: |
+  Current Claude Code docs list three scopes: local (the default, private to you in the current project),
+  project (.mcp.json) and user (all your projects). Both local and user servers are stored in
+  ~/.claude.json, and `claude mcp add` accepts `--scope local|project|user`. Project servers from .mcp.json
+  need your approval in interactive sessions. Expansion supports ${VAR} and ${VAR:-default}. By default
+  Claude Code uses tool search: only MCP tool names load at session start, and full definitions load
+  when Claude needs them. Servers are still discovered at connection time. Resources can be referenced
+  with @server:protocol://path. Source: https://code.claude.com/docs/en/mcp
+
+interview_questions:
+  - q: "How would you share a GitHub MCP server with your team without leaking tokens?"
+    a: "Define it in project-scoped .mcp.json at the repo root and commit that file. Put the token in as ${GITHUB_TOKEN} so Claude Code expands it from each developer's environment. Document the variable in the README, and verify with /mcp that it connects."
+  - q: "What's the difference between an MCP tool and an MCP resource, and when would you use a resource?"
+    a: "A tool performs an action or query when called. A resource exposes content the agent can read, like a database schema catalogue or docs index. Use a resource when the agent would otherwise spend several calls just discovering what exists."
+
+lab:
+  title: "Configure shared and personal MCP servers"
+  exercise: EX2
+  goal: "Set up one team server in .mcp.json with environment variable expansion and one personal server in user scope, and confirm both are available together."
+  steps:
+    - "In a test repo, create .mcp.json with one server whose token is written as ${MY_SERVICE_TOKEN}."
+    - "Set MY_SERVICE_TOKEN in your shell, start Claude Code in the repo, and approve the project server when asked."
+    - "Add a personal server with user scope, e.g. claude mcp add --scope user --transport stdio my-notes -- python ~/mcp/notes_server.py"
+    - "Run /mcp and confirm both servers are connected and list their tools."
+    - "Ask Claude a question that needs one tool from each server in the same session."
+    - "Run git status and confirm that no secret appears in any tracked file."
+  self_check:
+    - "Would a teammate who clones the repo get the project server but not your personal one?"
+    - "Is the token only in your environment, never in .mcp.json?"
+    - "Did Claude use tools from both servers in one conversation?"
+  expected_result: "Both servers connect and their tools are available at the same time. The committed .mcp.json contains only ${VAR} placeholders, and the personal server stays on your machine."
+
+reteach:
+  analogy: |
+    Think of an office's shared printer list versus the printer on your own desk. The shared list is
+    set up once by IT and everyone gets it. Your desk printer is yours alone. The building pass that
+    lets you print is never taped to the printer – each person carries their own. .mcp.json is the
+    shared list, ~/.claude.json is your desk, and ${TOKEN} is the pass in your pocket.
+  industry_example:
+    industry: banking
+    title: "Risk analytics team and the schema catalogue"
+    text: |
+      A bank's risk analytics team added an MCP server for its data warehouse to `.mcp.json`, with
+      `${WAREHOUSE_TOKEN}` for each analyst's own credentials. At first Claude ran a dozen "list tables"
+      and "describe table" calls before every query. The team exposed the schema catalogue as an MCP
+      resource and expanded the query tool's description. Claude now reads the catalogue once and
+      writes the right query first time. One analyst tests a new forecasting server in her user scope
+      without affecting anyone else.
+  contrast:
+    tempting: "Commit .mcp.json with the real token so everyone's setup just works."
+    correct: "Commit .mcp.json with ${TOKEN} placeholders and have each developer set the variable locally."
+    why: "Expansion gives the same shared config to everyone while keeping secrets out of version control."
+
+knowledge_check: ["Q-2.4-01", "Q-2.4-02", "Q-2.4-03"]

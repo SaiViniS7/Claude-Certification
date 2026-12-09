@@ -1,0 +1,240 @@
+id: L-5.3
+domain: D5
+task_statements: ["5.3"]
+order: 21
+title: "Propagating errors so the coordinator can recover"
+level: intermediate
+est_minutes: 25
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 5.3 and exercise 4; Claude Code docs: sub-agents (https://code.claude.com/docs/en/sub-agents.md)"
+last_reviewed: 2026-12-09
+prerequisites: []
+
+objectives:
+  - "Return structured error context from a subagent: failure type, attempted query, partial results and alternatives."
+  - "Tell an access failure (timeout, permission denied) apart from a valid empty result."
+  - "Recover from transient failures inside the subagent and propagate only what it can't fix."
+  - "Avoid the two anti-patterns: silently returning empty success, and killing the whole workflow on one failure."
+  - "Annotate synthesis output with coverage gaps where sources were unavailable."
+
+simple_explanation: |
+  In a multi-agent system, a **coordinator** hands work to **subagents** and combines their results.
+  Sooner or later a subagent fails: a search times out, a database refuses access, a file won't
+  parse. What the subagent tells the coordinator decides whether the system recovers well.
+
+  **Bad ways to report a failure:**
+
+  - **Silent suppression.** Catch the error and return an empty list marked "success". The
+    coordinator now believes "there are no results", and the final report may say "no known issues"
+    when nobody actually looked.
+  - **Generic status.** Return "search unavailable". The coordinator can't tell if it should retry,
+    rephrase, try another source or carry on.
+  - **Crash everything.** Let one timeout end the whole workflow, throwing away the work of every
+    other subagent.
+
+  **The good way:** return **structured error context**:
+
+  - **failure type** (timeout, permission, invalid input…)
+  - **what was attempted** (the query, the source, how many retries)
+  - **partial results** gathered before the failure
+  - **possible alternatives** (another source, a narrower query)
+
+  Two more rules. First, a query that **worked but found nothing** is not an error. Report it as
+  a successful empty result, clearly different from "couldn't search". Second, subagents should
+  **retry transient failures themselves** and only pass up what they can't resolve.
+
+  Finally, the synthesis step should say **where coverage is thin**: "No vendor advisories
+  reviewed: advisory feed timed out."
+
+why_it_matters: |
+  Silent failures are the most dangerous kind, because the output looks complete. A report that
+  says "no enforcement actions found" when the legal database was never reached can drive a wrong
+  business decision. Structured errors let the coordinator recover intelligently, and coverage
+  annotations let readers know how far to trust each section.
+
+how_claude_uses_it: |
+  The coordinator is itself a Claude agent reasoning over what its subagents return. Given
+  "failure_type: timeout, attempted: 'CVE-2026 advisories for product X', partial: 3 of 10 pages,
+  alternative: vendor RSS feed", Claude can choose to retry with a narrower query, call another
+  source, or proceed and flag the gap. Given an empty list or "unavailable", it has nothing to
+  reason with.
+
+key_concepts:
+  - term: "Structured error context"
+    definition: "An error report with failure type, attempted query, partial results and alternatives, so the coordinator can choose a recovery."
+  - term: "Access failure vs empty result"
+    definition: "An access failure means the source couldn't be searched (retry decision needed). An empty result means the search worked and found nothing."
+  - term: "Local recovery"
+    definition: "A subagent retries transient failures itself and only propagates errors it can't resolve, with what it tried."
+  - term: "Coverage annotation"
+    definition: "A note in the final output marking which findings are well supported and which areas have gaps because sources were unavailable."
+
+business_scenario:
+  industry: enterprise_it
+  title: "Incident research assistant that said 'no known issues'"
+  text: |
+    An IT operations team built a coordinator that researches incidents through three subagents:
+    one searches the ticket system, one the internal knowledge base, and one vendor security
+    advisories. During a major outage the advisory subagent timed out, caught the exception and
+    returned an empty list as success. The report said "no known vendor issues", and engineers
+    spent two hours on the wrong theory before finding the vendor bulletin by hand. The team changed
+    each subagent to retry timeouts locally, then return a structured error with failure type,
+    query, partial results and an alternative feed. The coordinator now retries via the alternative
+    or marks the gap in a 'Coverage' section at the top of the report.
+
+diagram:
+  kind: graphviz
+  caption: "Subagents recover locally, then report results, valid empties, or structured errors; synthesis records the gaps."
+  source: |
+    digraph G {
+      rankdir=LR;
+      coord  [label="Coordinator"];
+      sub    [label="Subagent\n(search)"];
+      retry  [label="Local retry\n(transient only)"];
+      ok     [label="ok: results"];
+      empty  [label="no_results:\nsearch worked,\nnothing found"];
+      err    [label="error: type, query,\npartial results,\nalternatives"];
+      synth  [label="Synthesis with\ncoverage annotations"];
+      coord -> sub;
+      sub -> retry;
+      retry -> ok;
+      retry -> empty;
+      retry -> err;
+      ok -> synth;
+      empty -> synth;
+      err -> coord [label="recovery decision"];
+      coord -> synth;
+    }
+
+implementation: |
+  1. **Define one result shape** for every subagent with a `status` of `ok`, `no_results` or
+     `error`. Never use an empty list to mean "failed".
+  2. **Classify failures:** transient (timeout, service unavailable), permission, validation
+     (bad input). Only transient failures are worth retrying.
+  3. **Retry transient failures inside the subagent** a small number of times with backoff.
+  4. **If it still fails, return structured context:** failure type, the exact query, how many
+     attempts, partial results so far, and alternative sources or queries.
+  5. **In the coordinator, decide per error:** retry with a changed query, use an alternative,
+     or proceed with partial results. Don't stop the whole workflow for one failed source.
+  6. **Pass gaps to synthesis** and require a coverage section: what is well supported and what is
+     missing, and why.
+
+code:
+  language: python
+  caption: "A subagent result type that separates results, valid empties and structured errors (illustrative)."
+  runnable: false
+  source: |
+    import time
+    from dataclasses import dataclass, field
+    from typing import Literal
+
+    class TransientError(Exception): ...      # timeout, 503, connection reset
+    class PermissionDenied(Exception): ...
+    class InvalidQuery(Exception): ...
+
+    @dataclass
+    class SubagentResult:
+        source: str
+        query: str
+        status: Literal["ok", "no_results", "error"]
+        results: list = field(default_factory=list)
+        failure_type: str | None = None      # "timeout" | "permission" | "validation"
+        attempts: int = 0
+        partial_results: list = field(default_factory=list)
+        alternatives: list[str] = field(default_factory=list)
+
+    def run_search(source: str, search, query: str, max_attempts: int = 3) -> SubagentResult:
+        partial: list = []
+        for attempt in range(1, max_attempts + 1):
+            try:
+                hits = search(query, collected=partial)    # search may append pages to `partial`
+                status = "ok" if hits else "no_results"    # empty is a valid answer, not an error
+                return SubagentResult(source, query, status, results=hits, attempts=attempt)
+            except TransientError:
+                time.sleep(2 ** attempt)                   # recover locally first
+            except PermissionDenied:
+                return SubagentResult(source, query, "error", failure_type="permission",
+                                      attempts=attempt, partial_results=partial,
+                                      alternatives=["ask coordinator for a source with access"])
+            except InvalidQuery:
+                return SubagentResult(source, query, "error", failure_type="validation",
+                                      attempts=attempt, alternatives=["rephrase or narrow the query"])
+        return SubagentResult(source, query, "error", failure_type="timeout",
+                              attempts=max_attempts, partial_results=partial,
+                              alternatives=["retry later", "use the mirror feed"])
+
+    def coverage_notes(results: list[SubagentResult]) -> list[str]:
+        notes = []
+        for r in results:
+            if r.status == "error":
+                notes.append(f"GAP: {r.source} not fully searched ({r.failure_type}, "
+                             f"{len(r.partial_results)} partial items) for '{r.query}'.")
+            elif r.status == "no_results":
+                notes.append(f"Searched {r.source}: no matches for '{r.query}'.")
+        return notes
+
+common_mistakes:
+  - mistake: "Catching a timeout and returning an empty list marked as success."
+    fix: "Return status 'error' with failure type, query and partial results. Reserve 'no_results' for searches that actually ran."
+  - mistake: "Returning a generic 'search unavailable' message."
+    fix: "Include the failure type, what was attempted, partial results and alternatives so the coordinator can choose a recovery."
+  - mistake: "Letting one subagent's exception terminate the whole workflow."
+    fix: "Catch it at the subagent boundary, report it in structured form, and let the coordinator proceed with partial results."
+  - mistake: "Sending every transient blip straight to the coordinator."
+    fix: "Retry transient errors locally a few times; escalate only what can't be resolved, with what was tried."
+
+exam_tips:
+  - "Both extremes are wrong: 'return empty results as success' and 'terminate the whole workflow'. The right answer passes structured context and continues."
+  - "'Search unavailable' or 'operation failed' in an option is the generic-status distractor."
+  - "If the report claims something doesn't exist and a source failed, the fix combines distinguishing access failures from empty results with coverage annotations."
+  - "Retries alone are not the answer when the error is a permission problem; retrying won't change it."
+
+current_docs_note: |
+  The exam guide says subagents are spawned with the **Task** tool. Current Claude Code calls this
+  tool **Agent** (renamed in v2.1.63; `Task` still works as an alias). The error-propagation
+  patterns in this lesson are the same either way.
+
+interview_questions:
+  - q: "A research subagent times out. What should it send back to the coordinator?"
+    a: "First it should retry locally if the failure is transient. If it still fails, it returns a structured error: failure type, the exact query, how many attempts, any partial results, and alternatives such as another source. That lets the coordinator retry differently, switch source, or proceed and flag the gap."
+  - q: "Why is returning an empty list on failure so harmful?"
+    a: "Because it turns 'we couldn't look' into 'we looked and found nothing'. Downstream agents then state absence as fact, for example 'no known issues', and nobody knows the claim is unsupported. Access failures and valid empty results must be reported differently."
+
+lab:
+  title: "Simulate a subagent timeout and recover"
+  exercise: EX4
+  goal: "Make a coordinator receive structured error context, continue with partial results and annotate coverage gaps."
+  steps:
+    - "Create two fake search subagents (knowledge base and vendor advisories) that return the SubagentResult shape from the lesson."
+    - "Make the advisory search raise TransientError on every call, and make one knowledge-base query return zero hits."
+    - "Run the coordinator: it should receive status 'error' with failure_type 'timeout' and partial results from the advisory subagent, and 'no_results' from the knowledge base."
+    - "Have the coordinator try the listed alternative once, then proceed with what it has."
+    - "Pass coverage notes to the synthesis prompt and require a 'Coverage' section at the top of the report."
+  self_check:
+    - "Can you tell from the result alone whether a source failed or simply had no matches?"
+    - "Does the workflow finish and produce a report when one source is down?"
+    - "Does the report state which areas have gaps and why, instead of claiming nothing exists?"
+  expected_result: "The report is produced from the working sources, says the advisory feed timed out after 3 attempts (with partial results), and lists the knowledge-base search as run with no matches."
+
+reteach:
+  analogy: |
+    Imagine sending three assistants to different archives. One comes back and says "nothing".
+    Did they search and find nothing, or was the archive locked? You need to know. A good assistant
+    says "archive locked, I tried twice, here are the two files I copied before it closed, the
+    branch office has a copy". That is structured error context.
+  industry_example:
+    industry: banking
+    title: "Sanctions screening research"
+    text: |
+      A bank's onboarding research agent checks a new business customer against news, company
+      registries and sanctions lists using subagents. The registry subagent hit a permission error
+      and returned an empty list. The summary said "no adverse registry findings". After the fix,
+      the subagent returns failure type 'permission' with the query and an alternative registry.
+      The coordinator uses the alternative, and the summary marks registry coverage as partial
+      until it succeeds.
+  contrast:
+    tempting: "Catch the error inside the subagent and return an empty result so the pipeline keeps running."
+    correct: "Return a structured error (type, query, partial results, alternatives) and let the coordinator recover or annotate the gap."
+    why: "An empty 'success' hides the failure and turns missing data into a false claim of absence."
+
+knowledge_check: ["Q-5.3-01", "Q-5.3-02", "Q-5.3-03"]

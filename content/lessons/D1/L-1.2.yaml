@@ -1,0 +1,232 @@
+id: L-1.2
+domain: D1
+task_statements: ["1.2"]
+order: 13
+title: "Coordinator and subagents: hub-and-spoke orchestration"
+level: intermediate
+est_minutes: 25
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 1.2; Agent SDK subagents (code.claude.com/docs/en/agent-sdk/subagents)"
+last_reviewed: 2026-12-09
+prerequisites: ["L-1.1"]
+
+objectives:
+  - "Explain the hub-and-spoke pattern and why all communication goes through the coordinator."
+  - "Explain why subagents start with isolated context and what that means for the coordinator."
+  - "Design a coordinator that picks only the subagents a query needs and partitions scope to avoid duplicate work."
+  - "Recognise overly narrow decomposition and fix it with a synthesis → gap check → re-delegation loop."
+
+simple_explanation: |
+  A **multi-agent system** splits a big job across several agents. The most common shape is
+  **hub-and-spoke**:
+
+  - The **coordinator** (the hub) receives the request, breaks it into subtasks, sends each subtask
+    to a **subagent** (a spoke), collects the results and combines them.
+  - Subagents **don't talk to each other**. Everything flows through the coordinator. That gives you
+    one place to log, handle errors and control what information goes where.
+
+  Each subagent has **isolated context**. It does not see the coordinator's conversation. It only
+  sees its own system prompt and the task the coordinator hands it. This keeps subagents focused and
+  keeps their noisy tool output out of the coordinator's context, but it means the coordinator must
+  pass everything the subagent needs.
+
+  A good coordinator does four jobs:
+  1. **Decompose** the request into subtasks that together cover the whole topic.
+  2. **Select** only the subagents this request actually needs. A simple question shouldn't go
+     through the full pipeline.
+  3. **Partition** the scope so subagents don't duplicate work (e.g. one per subtopic or source type).
+  4. **Aggregate and check**: read the synthesis, look for gaps, send targeted follow-up tasks, and
+     re-run synthesis until coverage is good enough.
+
+  The most common failure is **overly narrow decomposition**. If the coordinator splits "AI in
+  financial services" into only "fraud detection" and "credit scoring", every subagent can do
+  perfect work and the report will still miss whole areas.
+
+why_it_matters: |
+  Multi-agent research and support systems appear in two of the six exam scenarios. When the final
+  output is wrong or incomplete, the root cause is often the coordinator: what it delegated, to whom,
+  and whether it checked the result. Architects need to diagnose the coordinator first instead of
+  blaming the subagents that did exactly what they were told.
+
+how_claude_uses_it: |
+  The coordinator is a Claude agent whose tools include the subagent-spawning tool. Claude reads
+  each subagent's description to decide which one fits a subtask, writes a task prompt for it, and
+  receives only the subagent's final report back. Because the report is short, the coordinator can
+  manage many subtasks without filling its own context with every search result the subagents saw.
+
+key_concepts:
+  - term: "Hub-and-spoke"
+    definition: "One coordinator routes all work and information; subagents never message each other directly."
+  - term: "Isolated context"
+    definition: "A subagent starts without the coordinator's history. It knows only its system prompt and the task prompt it receives."
+  - term: "Scope partitioning"
+    definition: "Giving each subagent a distinct slice (subtopic, source type, time range) so work isn't duplicated."
+  - term: "Iterative refinement loop"
+    definition: "Coordinator reviews the synthesis for gaps, re-delegates targeted queries, then re-runs synthesis."
+  - term: "Dynamic selection"
+    definition: "The coordinator chooses which subagents to call per request instead of always running the full pipeline."
+
+business_scenario:
+  industry: insurance
+  title: "Market research for a new cyber-insurance product"
+  text: |
+    An insurer built a research system to brief underwriters on small-business cyber risk. The
+    coordinator always ran every subagent in a fixed order, and two web-search subagents received
+    the same broad query, so half the sources were duplicates. Worse, the coordinator split the
+    topic into only "ransomware" and "phishing", so the report missed business-email compromise
+    and supply-chain attacks. The team rewrote the coordinator prompt: list the major threat
+    categories first, give each search subagent a distinct category and source type (regulator
+    reports vs claims data), skip document analysis for questions that only need recent news, and
+    run a gap check after synthesis. Coverage complaints from underwriters stopped.
+
+diagram:
+  kind: graphviz
+  caption: "Hub-and-spoke: every message passes through the coordinator, which also runs the gap-check loop."
+  source: |
+    digraph G {
+      rankdir=LR;
+      user  [label="Research request"];
+      coord [label="Coordinator\n(decompose, select,\npartition, check gaps)"];
+      web   [label="Web search\nsubagent"];
+      docs  [label="Document analysis\nsubagent"];
+      synth [label="Synthesis\nsubagent"];
+      out   [label="Cited report"];
+      user -> coord;
+      coord -> web  [label="subtopic A"];
+      coord -> docs [label="subtopic B"];
+      web -> coord  [label="findings"];
+      docs -> coord [label="findings"];
+      coord -> synth [label="all findings"];
+      synth -> coord [label="draft"];
+      coord -> coord [label="gaps? re-delegate"];
+      coord -> out;
+    }
+
+implementation: |
+  1. **Write subagent descriptions** that say exactly when to use each one (the coordinator routes on them).
+  2. **Have the coordinator list the topic's dimensions first** (sectors, regions, threat types) before
+     delegating, so the decomposition is broad enough.
+  3. **Assign distinct scopes**: one subtopic or source type per subagent; say what is out of scope.
+  4. **Let the coordinator skip subagents** a request doesn't need (e.g. no document analysis for a
+     news-only question).
+  5. **Route everything back through the coordinator**, including errors, so it can retry or re-plan.
+  6. **Add a gap check**: after synthesis, compare coverage against the dimension list and re-delegate
+     targeted queries for anything missing, then re-run synthesis.
+
+code:
+  language: python
+  caption: "Coordinator with three specialised subagents defined in the Agent SDK (illustrative)."
+  runnable: false
+  source: |
+    import asyncio
+    import os
+    from claude_agent_sdk import query, ClaudeAgentOptions, AgentDefinition
+
+    COORDINATOR_PROMPT = """You coordinate research for insurance underwriters.
+    Goal: a complete, cited briefing on the user's topic.
+    Quality bar: every major dimension of the topic is covered; every claim has a source.
+
+    Before delegating, list the topic's main dimensions. Give each search task a distinct
+    dimension or source type so subagents don't duplicate work. Only call the subagents a
+    request needs. After synthesis, check the draft against your dimension list; if any are
+    thin or missing, send targeted follow-up searches and synthesize again."""
+
+    AGENTS = {
+        "web-searcher": AgentDefinition(
+            description="Finds recent public sources on ONE assigned subtopic. Use for news, regulator and industry reports.",
+            prompt="Search only your assigned subtopic. Return findings as a list of {claim, excerpt, url, published}.",
+            tools=["WebSearch", "WebFetch"],
+        ),
+        "doc-analyst": AgentDefinition(
+            description="Analyses internal documents (claims data, policy wordings) on ONE assigned subtopic.",
+            prompt="Read only the files you are given. Return {claim, excerpt, document, page} for each finding.",
+            tools=["Read", "Grep", "Glob"],
+        ),
+        "synthesizer": AgentDefinition(
+            description="Combines findings that are passed to it into a cited briefing. Does not search.",
+            prompt="Use only the findings in your task. Keep every source. Flag gaps and conflicts explicitly.",
+            tools=["Read"],
+        ),
+    }
+
+    async def main():
+        options = ClaudeAgentOptions(
+            model=os.environ["MODEL_ID"],
+            system_prompt=COORDINATOR_PROMPT,
+            agents=AGENTS,
+            # The spawning tool must be available to the coordinator.
+            # Exam guide name: "Task". Current docs name: "Agent" ("Task" kept as an alias).
+            # allowed_tools auto-approves these so the run doesn't stop for permission prompts.
+            allowed_tools=["Agent", "WebSearch", "WebFetch", "Read", "Grep", "Glob"],
+        )
+        async for message in query(prompt="Brief me on cyber risk for small businesses", options=options):
+            if hasattr(message, "result"):
+                print(message.result)
+
+    asyncio.run(main())
+
+common_mistakes:
+  - mistake: "Blaming a subagent when the report misses whole areas of the topic."
+    fix: "Check the coordinator's decomposition first. If subtasks were too narrow, the subagents did their job and the plan was wrong."
+  - mistake: "Letting subagents call each other directly to save a round trip."
+    fix: "Keep all routing in the coordinator so errors, logging and information flow stay in one place."
+  - mistake: "Always running every subagent in the same fixed order."
+    fix: "Have the coordinator choose subagents per request based on what the query needs."
+  - mistake: "Sending the same broad query to several search subagents."
+    fix: "Partition by subtopic or source type so each subagent covers a distinct slice."
+
+exam_tips:
+  - "When every subagent 'worked correctly' but the output is incomplete, the answer is usually the coordinator's decomposition being too narrow."
+  - "Options that let subagents talk to each other directly, or share one big context, break hub-and-spoke. Prefer routing through the coordinator."
+  - "Look for 'partition scope' and 'dynamic subagent selection' as the fixes for duplicate work and wasted pipeline runs."
+
+current_docs_note: |
+  The exam guide calls the subagent-spawning tool the "Task" tool. In Claude Code v2.1.63 it was
+  renamed "Agent"; "Task" still works as an alias, and the SDK's init message may still list it as
+  "Task". Answer exam questions using "Task".
+
+interview_questions:
+  - q: "Why route all subagent communication through a coordinator instead of letting agents talk directly?"
+    a: "It gives one place for observability, consistent error handling and control over what each agent sees. Direct agent-to-agent messaging makes failures hard to trace and lets context leak or get lost between agents."
+  - q: "A research report keeps missing parts of a broad topic, but every subagent's output looks fine. What do you check?"
+    a: "The coordinator's decomposition. If it split the topic into too few or too narrow subtasks, the subagents correctly researched only what they were given. Fix the coordinator prompt to enumerate dimensions first and add a gap check after synthesis."
+  - q: "How do you stop two search subagents from returning the same sources?"
+    a: "Partition the scope explicitly: give each a distinct subtopic, source type or time range, and say what is out of scope for each. The coordinator owns that partitioning."
+
+lab:
+  title: "Coordinator with scoped subagents and a gap-check loop"
+  exercise: EX4
+  goal: "Build a coordinator that delegates to two search-style subagents with distinct scopes and re-delegates when synthesis shows a gap."
+  steps:
+    - "Define three AgentDefinitions: web-searcher, doc-analyst and synthesizer, each with a specific description and a minimal tool list."
+    - "Write a coordinator system prompt that states the goal and quality bar, and tells it to list the topic's dimensions before delegating."
+    - "Run a broad topic (e.g. 'operational risk in retail banking') and log which subagents were called with which scope."
+    - "Check the logs for overlap. If two subagents got the same scope, tighten the partitioning instruction and re-run."
+    - "Add the gap-check step: the coordinator compares the draft against its dimension list and re-delegates for missing ones."
+    - "Run a narrow question (e.g. 'latest regulator fine for X') and confirm the coordinator skips subagents it doesn't need."
+  self_check:
+    - "Did each subagent receive a distinct, named scope?"
+    - "Did any information pass between subagents without going through the coordinator?"
+    - "Did the narrow question avoid the full pipeline?"
+  expected_result: "Broad topics produce a report covering every listed dimension with no duplicated sources; narrow questions use one or two subagents only."
+
+reteach:
+  analogy: |
+    Picture a newsroom editor. The editor decides which stories to chase, assigns each reporter a
+    different beat, and reads every draft before it goes to print. Reporters don't edit each
+    other's copy. If the paper misses a big story, you ask the editor why it wasn't assigned – not
+    the reporters who covered their beats well.
+  industry_example:
+    industry: enterprise_it
+    title: "Cloud-cost investigation"
+    text: |
+      An IT team asked a coordinator to explain a 40% jump in cloud spend. The first run only
+      delegated "compute" and "storage" analysis, so a large new data-transfer charge was missed.
+      After the coordinator was told to enumerate all billing categories first and assign one per
+      subagent, the transfer cost showed up in the first report.
+  contrast:
+    tempting: "Let subagents share one big context or message each other so nothing gets lost."
+    correct: "Keep subagents isolated and route everything through a coordinator that decomposes broadly and checks for gaps."
+    why: "Central routing gives control and traceability; completeness comes from good decomposition, not shared context."
+
+knowledge_check: ["Q-1.2-01", "Q-1.2-02", "Q-1.2-03"]

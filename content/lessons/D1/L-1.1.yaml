@@ -1,0 +1,266 @@
+id: L-1.1
+domain: D1
+task_statements: ["1.1"]
+order: 12
+title: "Agentic loops: let stop_reason decide when the work is done"
+level: beginner
+est_minutes: 25
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 1.1; Claude API tool use docs (platform.claude.com/docs/en/agents-and-tools/tool-use); Agent SDK agent loop (code.claude.com/docs/en/agent-sdk/agent-loop)"
+last_reviewed: 2026-12-09
+prerequisites: []
+
+objectives:
+  - "Describe the four steps of an agentic loop: send, inspect stop_reason, run tools, return results."
+  - "Write loop control that continues on stop_reason 'tool_use' and stops on 'end_turn'."
+  - "Append tool results to the conversation so Claude can plan its next step."
+  - "Spot the three classic anti-patterns: parsing 'done' text, iteration caps as the stop rule, and treating any text as completion."
+
+simple_explanation: |
+  An **agentic loop** is how Claude works through a task that needs several tool calls. Your code
+  and Claude take turns:
+
+  1. **Send** the conversation (plus the tool definitions) to Claude.
+  2. **Inspect `stop_reason`** on the response. This field tells you *why* Claude stopped writing.
+  3. If `stop_reason` is **`"tool_use"`**, Claude wants a tool. Run each requested tool.
+  4. **Return the results** as `tool_result` blocks in a new user message, appended to the
+     conversation. Then go back to step 1.
+
+  When `stop_reason` is **`"end_turn"`**, Claude has finished. That is your stop signal.
+
+  Why append results to the history? Claude has no memory between API calls. The conversation you
+  send *is* its memory. If a tool result is missing, Claude can't reason about it.
+
+  The loop is **model-driven**. Claude decides which tool to call next, based on what it has learned
+  so far. You don't hard-code a decision tree like "always call A, then B, then C".
+
+  Three things look like stop signals but are not:
+  - **Text that says "done"** or "I have finished". Parsing natural language is fragile.
+  - **A text block in the response.** Claude often writes "Let me check that" *and* asks for a tool
+    in the same response.
+  - **Hitting an iteration cap.** A cap is a safety net for runaway loops, not the normal way to end.
+
+why_it_matters: |
+  The loop is the engine of every agent on the exam: the support agent, the research coordinator,
+  the developer tool. If the loop stops early, the customer gets half an answer. If it never stops,
+  you burn money and time. Getting the control flow right is the first thing an architect checks
+  when an agent "sometimes just stops" or "keeps going forever".
+
+how_claude_uses_it: |
+  Claude reads the full conversation on every call, including earlier tool calls and their results.
+  When it needs more information it returns one or more `tool_use` blocks and sets `stop_reason` to
+  `"tool_use"`. Each block has an `id`; your `tool_result` must quote the same `tool_use_id` so
+  Claude can match answers to questions. When it has enough to answer, it writes the final reply
+  and sets `stop_reason` to `"end_turn"`. The Agent SDK runs this same loop for you.
+
+key_concepts:
+  - term: "Agentic loop"
+    definition: "Repeat: call Claude, run any tools it asks for, send results back, until it signals it is finished."
+  - term: "stop_reason"
+    definition: "A field on every response saying why Claude stopped. 'tool_use' means run tools and continue; 'end_turn' means finished."
+  - term: "tool_result"
+    definition: "A content block you send back with the tool's output, linked to the request by tool_use_id."
+  - term: "Model-driven decisions"
+    definition: "Claude picks the next tool from context, instead of following a fixed, pre-scripted sequence."
+  - term: "Safety limit"
+    definition: "A maximum iteration count that catches runaway loops. It should rarely fire and is not the normal stop rule."
+
+business_scenario:
+  industry: banking
+  title: "Fraud-alert triage agent that stopped halfway"
+  text: |
+    A bank built an agent to triage card fraud alerts. It could call get_card_status,
+    list_recent_transactions and check_merchant_risk. The first version ended the loop as soon as
+    the response contained any text. Claude often wrote "Let me check the merchant" alongside a
+    tool request, so about one alert in five closed with no risk check at all. A second attempt
+    looked for the word "complete" in the reply, which failed when Claude said "finished". The
+    team rewrote the loop to branch only on stop_reason: run tools on "tool_use", stop on
+    "end_turn". They kept a 25-iteration safety limit that logs an alert if it ever fires.
+    Half-finished triages disappeared.
+
+diagram:
+  kind: graphviz
+  caption: "The agentic loop: stop_reason, not text, decides whether to continue."
+  source: |
+    digraph G {
+      rankdir=TB;
+      send   [label="Send conversation\n+ tool definitions"];
+      check  [label="Inspect stop_reason", shape=diamond];
+      run    [label="Run each requested tool"];
+      append [label="Append tool_result blocks\nto the conversation"];
+      done   [label="end_turn:\nreturn final answer"];
+      other  [label="other value:\nhandle explicitly"];
+      send -> check;
+      check -> run   [label="tool_use"];
+      run -> append -> send;
+      check -> done  [label="end_turn"];
+      check -> other [label="e.g. max_tokens"];
+    }
+
+implementation: |
+  1. **Define tools** with clear names, descriptions and JSON input schemas.
+  2. **Start the conversation** with the user's message in a `messages` list.
+  3. **Call the API** with the messages and tools.
+  4. **Append Claude's full response** (all content blocks) to `messages` as an assistant turn.
+  5. **Branch on `stop_reason`:** on `"tool_use"`, run every `tool_use` block and append one user
+     message containing all the `tool_result` blocks; on `"end_turn"`, return the text; on anything
+     else, handle it explicitly (log, raise, or retry).
+  6. **Add a safety limit** that raises an alert when hit. Investigate it; don't just raise the number.
+
+code:
+  language: python
+  caption: "A minimal agentic loop on the Messages API that branches on stop_reason (illustrative)."
+  runnable: false
+  source: |
+    import json
+    import os
+    import anthropic
+
+    client = anthropic.Anthropic()
+
+    TOOLS = [
+        {
+            "name": "get_card_status",
+            "description": "Look up a card by its last 4 digits. Returns status (active/blocked) and owner ID.",
+            "input_schema": {
+                "type": "object",
+                "properties": {"last4": {"type": "string"}},
+                "required": ["last4"],
+            },
+        },
+        {
+            "name": "list_recent_transactions",
+            "description": "List the card's transactions from the last N days (max 30).",
+            "input_schema": {
+                "type": "object",
+                "properties": {"last4": {"type": "string"}, "days": {"type": "integer"}},
+                "required": ["last4", "days"],
+            },
+        },
+    ]
+
+    def run_tool(name: str, args: dict) -> dict:
+        """Dispatch to your real backend. Stubbed here."""
+        if name == "get_card_status":
+            return {"status": "active", "owner_id": "C-1042"}
+        if name == "list_recent_transactions":
+            return {"transactions": [{"amount": "412.00", "merchant": "ACME-ONLINE"}]}
+        return {"error": f"unknown tool {name}"}
+
+    def run_agent(user_message: str, safety_limit: int = 25) -> str:
+        messages = [{"role": "user", "content": user_message}]
+        for _ in range(safety_limit):                    # safety net, NOT the stop rule
+            response = client.messages.create(
+                model=os.environ["MODEL_ID"],            # model id comes from config
+                max_tokens=2000,
+                tools=TOOLS,
+                messages=messages,
+            )
+            # Keep Claude's whole turn (text + tool_use blocks) in the history.
+            messages.append({"role": "assistant", "content": response.content})
+
+            if response.stop_reason == "end_turn":       # finished
+                return "".join(b.text for b in response.content if b.type == "text")
+
+            if response.stop_reason == "tool_use":       # run tools, send results, loop
+                results = []
+                for block in response.content:
+                    if block.type == "tool_use":
+                        output = run_tool(block.name, block.input)
+                        results.append({
+                            "type": "tool_result",
+                            "tool_use_id": block.id,     # must match the request
+                            "content": json.dumps(output),
+                        })
+                messages.append({"role": "user", "content": results})
+                continue
+
+            # Any other value (for example max_tokens) needs explicit handling.
+            raise RuntimeError(f"Unhandled stop_reason: {response.stop_reason}")
+
+        raise RuntimeError("Safety limit hit: investigate the loop, don't just raise the limit")
+
+common_mistakes:
+  - mistake: "Ending the loop when the response contains a text block."
+    fix: "Claude can return text and tool_use blocks together. Branch on stop_reason only."
+  - mistake: "Searching the reply for words like 'done' or 'complete'."
+    fix: "Natural-language signals vary from run to run. stop_reason == 'end_turn' is the structured signal."
+  - mistake: "Using max_iterations = 5 as the normal way to stop."
+    fix: "Keep a generous safety limit that alerts when hit. The normal exit is end_turn."
+  - mistake: "Sending only the latest tool result instead of the full history."
+    fix: "Append every assistant turn and every tool_result. Claude only knows what is in the messages list."
+
+exam_tips:
+  - "If an option says 'stop when the assistant says it is finished' or 'stop when the response has text', it is the distractor. The correct option branches on stop_reason."
+  - "'Raise the iteration cap' is almost never the fix. Caps are safety nets; the question usually wants correct stop_reason handling."
+  - "Model-driven vs pre-scripted: when the next step depends on what a tool returned, the exam prefers letting Claude choose the next tool."
+
+current_docs_note: |
+  The exam focuses on the two stop_reason values "tool_use" and "end_turn". Current API docs list
+  others too, such as "max_tokens", "stop_sequence", "pause_turn" and "refusal". A production loop
+  should handle every value explicitly instead of treating "not tool_use" as success. The Agent SDK
+  runs the loop for you and reports the outcome on its result message.
+
+interview_questions:
+  - q: "Our agent sometimes answers before it has checked everything. Where do you look first?"
+    a: "At the loop's exit condition. A common bug is stopping when the response contains text, or when the text sounds final. Claude can write text and request a tool in the same turn. The loop should continue whenever stop_reason is 'tool_use' and stop only on 'end_turn'."
+  - q: "Why not just cap the loop at five iterations?"
+    a: "Because a fixed cap cuts off legitimate multi-step work and hides the real bug when the loop runs away. Keep a generous safety limit that alerts when hit, but let stop_reason decide normal termination."
+  - q: "What does the model need from you between iterations?"
+    a: "The full conversation: its own previous turn, including tool_use blocks, and a user turn with a tool_result for every tool_use id. Without that history it can't reason about what it has already learned."
+
+lab:
+  title: "Build a stop_reason-driven loop for a support agent"
+  exercise: EX1
+  goal: "Implement an agentic loop with three tools that runs until end_turn and handles multi-tool turns correctly."
+  steps:
+    - "Define three tools for a support agent (get_customer, lookup_order, process_refund) with stub backends that return small JSON objects."
+    - "Write the loop: call the API, append the assistant turn, then branch on stop_reason ('tool_use' → run tools and append results; 'end_turn' → return)."
+    - "Handle responses with several tool_use blocks: return all tool_result blocks together in one user message."
+    - "Add a safety limit of 25 iterations that raises and logs when hit."
+    - "Test with a message that needs two lookups, e.g. 'My order 7731 arrived broken, can I get a refund? My email is a@b.com'."
+    - "Break it on purpose: change the exit rule to 'stop if any text block exists' and observe early exits. Then restore it."
+  starter_code:
+    language: python
+    caption: "Skeleton to complete (illustrative)."
+    runnable: false
+    source: |
+      def run_agent(user_message, safety_limit=25):
+          messages = [{"role": "user", "content": user_message}]
+          for _ in range(safety_limit):
+              response = ...  # client.messages.create(model=os.environ["MODEL_ID"], tools=TOOLS, ...)
+              messages.append({"role": "assistant", "content": response.content})
+              if response.stop_reason == "end_turn":
+                  ...  # return the final text
+              elif response.stop_reason == "tool_use":
+                  ...  # run every tool_use block, append ONE user message with all tool_result blocks
+              else:
+                  ...  # handle explicitly
+          raise RuntimeError("safety limit hit")
+  self_check:
+    - "Does your loop ever stop because of text content or keywords? It shouldn't."
+    - "Does every tool_result carry the tool_use_id of the request it answers?"
+    - "Does a two-lookup question finish with both lookups visible in the message history?"
+  expected_result: "The agent calls get_customer and lookup_order, then replies once stop_reason is end_turn. The text-based exit version stops early on some runs; the stop_reason version does not."
+
+reteach:
+  analogy: |
+    Think of a waiter and a kitchen. The waiter (your code) keeps carrying orders to the kitchen
+    (the tools) as long as the chef (Claude) hands over an order ticket. The chef might mutter
+    "almost there" while writing a new ticket – that's not the end of the meal. The meal is over
+    only when the chef rings the "service complete" bell: that bell is end_turn.
+  industry_example:
+    industry: insurance
+    title: "Claims-status agent"
+    text: |
+      An insurer's claims-status agent calls get_policy, then get_claim, then get_payment_status,
+      choosing the order based on what the customer asks. An early build stopped whenever the
+      reply contained the word "update", so customers got "Here is an update:" and nothing else.
+      Switching to stop_reason fixed it: the agent kept calling tools until it had the payment
+      date, then ended with end_turn.
+  contrast:
+    tempting: "Stop the loop when Claude's reply contains text that sounds final."
+    correct: "Continue while stop_reason is 'tool_use'; stop when it is 'end_turn'."
+    why: "Text and tool requests can arrive together; stop_reason is the only structured signal of completion."
+
+knowledge_check: ["Q-1.1-01", "Q-1.1-02", "Q-1.1-03"]

@@ -139,6 +139,81 @@ def lessons_completed(conn: sqlite3.Connection) -> set[str]:
     return {r[0] for r in conn.execute("SELECT lesson_id FROM lesson_progress WHERE status = 'completed'")}
 
 
+def lesson_states(conn: sqlite3.Connection) -> dict[str, dict]:
+    return {r["lesson_id"]: dict(r) for r in conn.execute("SELECT * FROM lesson_progress")}
+
+
+def open_lesson(conn: sqlite3.Connection, lesson_id: str) -> None:
+    conn.execute(
+        "INSERT OR IGNORE INTO lesson_progress (lesson_id, status, opened_at) VALUES (?, 'opened', ?)",
+        (lesson_id, now_iso()),
+    )
+
+
+def complete_lesson(conn: sqlite3.Connection, lesson_id: str, check_score: float, settings: dict) -> bool:
+    """Mark a lesson complete after a passed knowledge check. Returns True (and awards XP) the first time only."""
+    open_lesson(conn, lesson_id)
+    row = conn.execute("SELECT status, check_score FROM lesson_progress WHERE lesson_id = ?", (lesson_id,)).fetchone()
+    best = max(check_score, row["check_score"] or 0.0)
+    if row["status"] == "completed":
+        conn.execute("UPDATE lesson_progress SET check_score = ? WHERE lesson_id = ?", (best, lesson_id))
+        return False
+    conn.execute(
+        "UPDATE lesson_progress SET status = 'completed', completed_at = ?, check_score = ? WHERE lesson_id = ?",
+        (now_iso(), best, lesson_id),
+    )
+    award_xp(conn, "lesson_complete", settings["xp"]["lesson_complete"], lesson_id)
+    award_xp(conn, "knowledge_check_pass", settings["xp"]["knowledge_check_pass"], lesson_id)
+    return True
+
+
+def record_check_score(conn: sqlite3.Connection, lesson_id: str, check_score: float) -> None:
+    """Store the best knowledge-check score for a lesson that wasn't passed (yet)."""
+    open_lesson(conn, lesson_id)
+    conn.execute(
+        "UPDATE lesson_progress SET check_score = MAX(COALESCE(check_score, 0), ?) WHERE lesson_id = ?",
+        (check_score, lesson_id),
+    )
+
+
+def has_attempted(conn: sqlite3.Connection, question_id: str) -> bool:
+    return conn.execute("SELECT 1 FROM question_attempts WHERE question_id = ? LIMIT 1", (question_id,)).fetchone() is not None
+
+
+def record_attempt(
+    conn: sqlite3.Connection,
+    question_id: str,
+    answer: list[str],
+    score: float,
+    mode: str,
+    session_id: str,
+    time_ms: int = 0,
+    hint_used: bool = False,
+) -> None:
+    """Store every attempt; keep the incorrect-answer notebook in step."""
+    ts = now_iso()
+    conn.execute(
+        "INSERT INTO question_attempts (question_id, session_id, mode, answer, score, correct, time_ms, hint_used, ts) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (question_id, session_id, mode, json.dumps(answer), score, int(score >= 1.0), int(time_ms), int(hint_used), ts),
+    )
+    if score < 1.0:
+        conn.execute(
+            "INSERT INTO incorrect_notes (question_id, last_answer, times_wrong, resolved, updated_at) "
+            "VALUES (?, ?, 1, 0, ?) ON CONFLICT(question_id) DO UPDATE SET "
+            "last_answer = excluded.last_answer, times_wrong = times_wrong + 1, resolved = 0, updated_at = excluded.updated_at",
+            (question_id, json.dumps(answer), ts),
+        )
+    else:
+        conn.execute("UPDATE incorrect_notes SET resolved = 1, updated_at = ? WHERE question_id = ?", (ts, question_id))
+
+
+def log_reteach(conn: sqlite3.Connection, task_statement: str, trigger: str) -> None:
+    conn.execute(
+        "INSERT INTO reteach_events (task_statement, trigger, ts) VALUES (?, ?, ?)", (task_statement, trigger, now_iso())
+    )
+
+
 def due_reviews(conn: sqlite3.Connection, today: date | None = None) -> int:
     today = today or date.today()
     return int(conn.execute("SELECT COUNT(*) FROM srs_state WHERE due_date <= ?", (today.isoformat(),)).fetchone()[0])

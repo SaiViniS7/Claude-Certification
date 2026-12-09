@@ -1,0 +1,395 @@
+# D2 Tool Design & MCP Integration – original practice questions (not official exam questions).
+questions:
+  # ------------------------------------------------------------------ 2.1
+  - id: Q-2.1-01
+    domain: D2
+    task_statements: ["2.1"]
+    topic: "Tool descriptions drive selection"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 2.1"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "An IT helpdesk agent has six tools. When deciding which tool to call, what information does Claude rely on most?"
+    options:
+      - {key: A, text: "The source code of each tool's implementation on the server."}
+      - {key: B, text: "Each tool's name, description and input schema, with the description doing most of the work."}
+      - {key: C, text: "The order in which the tools appear in the tools list."}
+      - {key: D, text: "How often each tool was called in previous conversations."}
+    correct: [B]
+    explanation: "Claude sees only the tool definitions you send: name, description and input schema. The description is the main signal it uses to match a request to a tool."
+    option_explanations:
+      A: "Claude never sees your implementation code. It only receives the tool definitions in the request."
+      B: "Correct. The definitions are all Claude has to go on, and the description carries most of the meaning."
+      C: "List order is not a selection mechanism; Claude matches the request against what each tool says it does."
+      D: "Claude keeps no memory of past conversations' tool usage. Each request is decided from the current context."
+    hint: "What does Claude actually receive about each tool in the request?"
+
+  - id: Q-2.1-02
+    domain: D2
+    task_statements: ["2.1"]
+    topic: "Splitting a generic tool"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 2.1"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "An insurer's research agent has one tool, process_document, used to summarise medical reports, pull out figures and check claims against a report. Results are inconsistent: Claude often summarises when it should extract figures. What is the best design change?"
+    options:
+      - {key: A, text: "Add a mode parameter to process_document and list the allowed modes in its description."}
+      - {key: B, text: "Split it into extract_data_points, summarize_content and verify_claim_against_source, each with its own input/output contract."}
+      - {key: C, text: "Tell the system prompt to think carefully about which job process_document should do."}
+      - {key: D, text: "Raise max_tokens so Claude has room to do all three jobs in every call."}
+    correct: [B]
+    explanation: "One tool doing several jobs can't have a clear boundary. Purpose-specific tools with defined inputs and outputs make each job a separate, easy choice."
+    option_explanations:
+      A: "A mode flag keeps the ambiguity inside one tool. Claude still has to pick the right mode from one shared, blurry description."
+      B: "Correct. Splitting gives each job its own name, description and contract, so Claude can tell them apart."
+      C: "'Think carefully' doesn't define what each job is. The tool's design is still the source of the confusion."
+      D: "max_tokens caps output length. It has no effect on which job Claude picks."
+    hint: "The problem is one tool with several purposes."
+
+  - id: Q-2.1-03
+    domain: D2
+    task_statements: ["2.1"]
+    topic: "System prompt keyword bias"
+    type: mcq
+    difficulty: certification
+    scenario: S1
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 2.1; scenario 1"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A bank's support agent has get_customer and lookup_order tools. The team already rewrote both descriptions with input formats, examples and 'use the other tool when…' boundaries. Yet when customers write 'my account shows a charge for order 55120', the agent still calls get_customer first and often stops there. The system prompt contains: 'Whenever a customer mentions their account, retrieve the account first.' What should the team do next?"
+    options:
+      - {key: A, text: "Add more examples to the lookup_order description until it is longer than get_customer's."}
+      - {key: B, text: "Revise the keyword-triggered instruction in the system prompt so it doesn't override the tool descriptions."}
+      - {key: C, text: "Merge both tools into one lookup_entity tool that decides internally which backend to call."}
+      - {key: D, text: "Add a routing layer that scans messages for the word 'order' and pre-selects lookup_order."}
+    correct: [B]
+    explanation: "The descriptions are already good. The system prompt ties the word 'account' to a tool, which overrides them. Fixing that instruction removes the unintended association."
+    option_explanations:
+      A: "Description length isn't the issue; they already have clear boundaries. The prompt instruction keeps pulling Claude to get_customer anyway."
+      B: "Correct. Keyword-sensitive instructions in the system prompt can override well-written descriptions, so that line must be reworded or removed."
+      C: "Merging is a large redesign that hides the problem. The cause is the system prompt instruction, not the existence of two tools."
+      D: "A keyword router is over-engineered, brittle with mixed messages like this one, and ignores the real cause in the prompt."
+    hint: "The descriptions were fixed. What else does Claude read that mentions 'account'?"
+
+  # ------------------------------------------------------------------ 2.2
+  - id: Q-2.2-01
+    domain: D2
+    task_statements: ["2.2"]
+    topic: "Error categories"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 2.2"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A payments MCP tool fails because the core banking service didn't respond within 10 seconds. How should the error be categorised?"
+    options:
+      - {key: A, text: "Transient error, retryable."}
+      - {key: B, text: "Validation error, not retryable."}
+      - {key: C, text: "Business error, not retryable."}
+      - {key: D, text: "Permission error, retryable after a short wait."}
+    correct: [A]
+    explanation: "A timeout is a temporary failure of the service, not a problem with the input, a policy or access. That makes it transient, and a retry may succeed."
+    option_explanations:
+      A: "Correct. Timeouts and unavailable services are transient errors, so the agent can retry a bounded number of times."
+      B: "Validation errors are about invalid input. Nothing was wrong with the input here; the service just didn't answer."
+      C: "Business errors are policy refusals such as limits. A timeout says nothing about policy."
+      D: "Permission errors mean the caller lacks access, and waiting doesn't change that. This failure was a timeout."
+    hint: "Would the same call likely work a moment later?"
+
+  - id: Q-2.2-02
+    domain: D2
+    task_statements: ["2.2"]
+    topic: "Access failure vs empty result"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 2.2"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "An insurer's search_claims MCP tool returns an empty list both when a customer has no claims and when the claims database is unreachable. During an outage the agent told several customers 'you have no open claims'. What is the right fix?"
+    options:
+      - {key: A, text: "Tell the agent in the system prompt to double-check any empty result before replying."}
+      - {key: B, text: "Return isError: true with a transient, retryable category when the database is unreachable, and keep empty success for real no-match results."}
+      - {key: C, text: "Make the tool raise an exception on any empty result so the agent loop stops."}
+      - {key: D, text: "Have the tool retry the database forever until it returns a non-empty list."}
+    correct: [B]
+    explanation: "The agent can't tell 'nothing exists' from 'couldn't look' if both look the same. Access failures must be flagged as errors; valid empty results stay successful."
+    option_explanations:
+      A: "The agent has no way to double-check: the two cases are identical in the result. The tool must tell them apart."
+      B: "Correct. An isError result with a transient category signals the outage, while an empty success still means zero matches."
+      C: "An empty result is often a correct answer. Treating it as a crash breaks valid 'no claims' replies and stops the agent."
+      D: "Infinite retries hang the conversation, and a customer with no claims would never get an answer."
+    hint: "Two very different situations currently produce the same output."
+
+  - id: Q-2.2-03
+    domain: D2
+    task_statements: ["2.2"]
+    topic: "Error handling in a research subagent"
+    type: multi_select
+    difficulty: certification
+    scenario: S3
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statements 2.2 and 5.3; scenario 3"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "In a multi-agent research system, the document analysis subagent calls an MCP tool that fetches vendor security reports. Sometimes the report store times out; sometimes a report is restricted and the subagent lacks permission. Today every failure returns 'Operation failed' and the coordinator re-runs the whole subagent. Which TWO changes best support good recovery? (Select 2)"
+    options:
+      - {key: A, text: "Return structured errors with errorCategory (transient or permission), an isRetryable flag and a description, in an isError result."}
+      - {key: B, text: "Retry transient timeouts inside the subagent, and propagate only unresolved errors to the coordinator with what was attempted and any partial results."}
+      - {key: C, text: "Catch all failures in the subagent and return the reports it did get as a complete, successful result."}
+      - {key: D, text: "Stop the entire research workflow as soon as any report fails to load, so the report is never incomplete."}
+      - {key: E, text: "Keep 'Operation failed' but have the coordinator retry the subagent up to five times."}
+    correct: [A, B]
+    select_count: 2
+    explanation: "Structured metadata tells the agent whether a retry can help, and local recovery handles transient blips cheaply. Only unresolved errors go up, with partial results, so the coordinator can decide what to do."
+    option_explanations:
+      A: "Correct. With a category and retryable flag, the timeout is retried and the permission error is not, instead of treating both the same."
+      B: "Correct. Local retries absorb transient failures; propagating unresolved errors with partial results lets the coordinator choose the next step."
+      C: "This hides the failures. The coordinator would treat missing reports as full coverage, so gaps go unreported."
+      D: "One failed report shouldn't kill the workflow. The coordinator could carry on with partial results and note the gap."
+      E: "Blind retries waste calls on the permission error, which will never succeed, and still give the coordinator no information."
+    hint: "One change tells the agent what kind of failure happened; the other decides where recovery should happen."
+
+  # ------------------------------------------------------------------ 2.3
+  - id: Q-2.3-01
+    domain: D2
+    task_statements: ["2.3"]
+    topic: "tool_choice options"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 2.3"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "A document intake system has three extraction tools, one per form type. Claude must always call one of them and never reply in plain text, but the right tool depends on the document. Which tool_choice setting matches this, according to the exam guide?"
+    options:
+      - {key: A, text: "{\"type\": \"auto\"}"}
+      - {key: B, text: "{\"type\": \"any\"}"}
+      - {key: C, text: "{\"type\": \"tool\", \"name\": \"extract_claim_form\"}"}
+      - {key: D, text: "Leave tool_choice out and add 'always use a tool' to the system prompt."}
+    correct: [B]
+    explanation: "'any' requires Claude to call a tool but lets it choose which one, which fits several schemas and an unknown document type."
+    option_explanations:
+      A: "With auto, Claude may answer in plain text instead of calling a tool, so a tool call isn't guaranteed."
+      B: "Correct. any forces a tool call while letting Claude pick the right extraction tool for the document."
+      C: "Forcing one named tool would use the claim form schema even for the other two form types."
+      D: "Without tool_choice the default behaves like auto; a prompt line makes a tool call likely, not guaranteed."
+    current_docs_note: "On the newest Claude models, tool_choice any and forced tool selection return HTTP 400; current docs recommend auto with strict tools or structured outputs. Exam answers follow the guide."
+    hint: "You need a guaranteed tool call, but not a specific one."
+
+  - id: Q-2.3-02
+    domain: D2
+    task_statements: ["2.3"]
+    topic: "Constrained tools"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 2.3"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A bank's document analysis subagent has a generic fetch_url tool. It sometimes fetches links from inside filings, including tracking pages and unvetted sites, and analyses them as if they were source documents. What is the most reliable fix?"
+    options:
+      - {key: A, text: "Add 'only fetch official documents' to the subagent's system prompt."}
+      - {key: B, text: "Replace fetch_url with a load_document tool that only accepts URLs from approved document stores."}
+      - {key: C, text: "Give the subagent a second tool, check_url_safety, to call before fetch_url."}
+      - {key: D, text: "Move fetch_url to the coordinator and have it fetch every link the subagent asks for."}
+    correct: [B]
+    explanation: "A constrained tool that validates its input removes the misuse at the source. The agent can only load documents from approved locations."
+    option_explanations:
+      A: "A prompt instruction improves behaviour only probabilistically; the generic tool still allows any URL."
+      B: "Correct. Replacing the generic tool with a constrained, validating one makes the wrong fetch impossible, not just unlikely."
+      C: "An extra tool adds a step the agent may skip and increases decision complexity, while fetch_url stays unrestricted."
+      D: "This only moves the generic tool. The coordinator would fetch the same bad links on request."
+    hint: "Can you make the wrong action impossible instead of discouraged?"
+
+  - id: Q-2.3-03
+    domain: D2
+    task_statements: ["2.3"]
+    topic: "Scoping tools across subagents"
+    type: multi_select
+    difficulty: certification
+    scenario: S3
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 2.3; scenario 3"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "A multi-agent research system prepares market reports for an insurer. Every subagent has the same 18 tools. Logs show the synthesis agent running web searches instead of combining findings, and the search agent sometimes calling report-formatting tools. Overall tool selection errors are high. Which TWO changes should the architect make? (Select 2)"
+    options:
+      - {key: A, text: "Restrict each subagent to the 4–5 tools its role needs."}
+      - {key: B, text: "Give the synthesis agent a narrow verify_fact tool for simple checks, and route deeper research through the coordinator."}
+      - {key: C, text: "Keep all 18 tools and add 'only use tools relevant to your role' to every subagent prompt."}
+      - {key: D, text: "Set tool_choice to any on every subagent request so each turn calls a tool."}
+      - {key: E, text: "Merge all subagents into one agent that has all 18 tools."}
+    correct: [A, B]
+    select_count: 2
+    explanation: "Too many tools raise decision complexity and invite cross-role misuse. Scope tools per role, and meet the frequent cross-role need with one narrow tool while complex cases go through the coordinator."
+    option_explanations:
+      A: "Correct. A small role-specific tool set makes selection reliable and removes tools the agent shouldn't use."
+      B: "Correct. A scoped cross-role tool covers the common simple need without giving synthesis full search access."
+      C: "Prompt instructions only make misuse less likely. The 18 options still overload selection and stay available."
+      D: "Forcing a tool call on every turn doesn't decide which tool is right, and stops agents replying when no tool is needed."
+      E: "One agent with 18 tools makes the selection problem worse and loses the benefits of specialised roles."
+    current_docs_note: "Current Python Agent SDK: restrict a subagent's tools with AgentDefinition.tools (or disallowed tools); allowed_tools only auto-approves."
+    hint: "One change removes options; the other covers a frequent need without reopening the problem."
+
+  # ------------------------------------------------------------------ 2.4
+  - id: Q-2.4-01
+    domain: D2
+    task_statements: ["2.4"]
+    topic: "MCP server scope"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 2.4"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "A team wants every developer who clones the repository to get the same MCP server for their internal ticketing system in Claude Code. Where should the server be configured?"
+    options:
+      - {key: A, text: "In .mcp.json at the project root, committed to version control."}
+      - {key: B, text: "In each developer's ~/.claude.json."}
+      - {key: C, text: "In the project's CLAUDE.md under a 'Servers' heading."}
+      - {key: D, text: "In a .claude/servers.yaml file in the repository."}
+    correct: [A]
+    explanation: "Project-scoped servers live in .mcp.json at the repo root. Because it is committed, everyone who clones the repo gets the same configuration."
+    option_explanations:
+      A: "Correct. .mcp.json is the project scope for MCP servers and is shared through version control."
+      B: "~/.claude.json is user scope. It lives on one machine, so each developer would have to set it up by hand."
+      C: "CLAUDE.md holds instructions and context for Claude. It doesn't configure MCP server connections."
+      D: "Claude Code doesn't read MCP servers from a .claude/servers.yaml file; that config location doesn't exist."
+    hint: "Which file is both project-level and committed?"
+
+  - id: Q-2.4-02
+    domain: D2
+    task_statements: ["2.4"]
+    topic: "MCP resources for content catalogues"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 2.4"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A bank's data team uses Claude Code with an MCP server for its warehouse. Before writing each query, Claude makes 8–12 calls to list tables and describe columns. How can the team cut these exploratory calls most directly?"
+    options:
+      - {key: A, text: "Expose the schema catalogue as an MCP resource so Claude can see the available tables and columns up front."}
+      - {key: B, text: "Add a CLAUDE.md line telling Claude to guess table names before checking them."}
+      - {key: C, text: "Remove the list and describe tools so Claude can't make those calls."}
+      - {key: D, text: "Move the warehouse server from project scope to user scope."}
+    correct: [A]
+    explanation: "MCP resources expose content catalogues like database schemas. With the catalogue visible, Claude doesn't need a chain of discovery calls."
+    option_explanations:
+      A: "Correct. A schema catalogue resource gives Claude visibility into what exists without exploratory tool calls."
+      B: "Guessing table names leads to failed queries and more calls, not fewer. It replaces discovery with error."
+      C: "Without those tools and with no catalogue, Claude has no way to learn the schema and will write wrong queries."
+      D: "Scope controls who gets the server, not how many calls Claude makes to discover the schema."
+    hint: "Which MCP feature is designed to show what content is available?"
+
+  - id: Q-2.4-03
+    domain: D2
+    task_statements: ["2.4"]
+    topic: "Shared vs personal servers and secrets"
+    type: mcq
+    difficulty: certification
+    scenario: S4
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 2.4; scenario 4"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "Your developer productivity agent setup in Claude Code needs (1) a Jira integration for the whole team, authenticated with each developer's own token, and (2) an experimental code-metrics MCP server one engineer is trying out. Which configuration is best?"
+    options:
+      - {key: A, text: "Use an existing community Jira MCP server in project .mcp.json with the token written as ${JIRA_TOKEN}; put the metrics server in that engineer's ~/.claude.json."}
+      - {key: B, text: "Build a custom Jira MCP server, add both servers to .mcp.json, and commit a shared service token so setup is automatic."}
+      - {key: C, text: "Put both servers in every developer's ~/.claude.json and share the setup steps on the wiki."}
+      - {key: D, text: "Put both servers in .mcp.json and keep a second, untracked copy of the file that contains the real tokens."}
+    correct: [A]
+    explanation: "Shared tooling goes in project scope with ${VAR} expansion so no secret is committed. Experimental servers stay in user scope. For a standard system like Jira, a community server beats a custom build."
+    option_explanations:
+      A: "Correct. It uses the right scope for each server, keeps tokens out of git with expansion, and reuses a community server for a standard integration."
+      B: "Committing a token leaks a secret, and building a custom server for a standard system like Jira wastes effort."
+      C: "User scope isn't shared through version control, so setups drift and new joiners miss the Jira server."
+      D: "Two copies of the config drift apart and risk the secret copy being committed. ${VAR} expansion solves this in one file."
+    hint: "Think about scope for each server, and how tokens can stay out of git."
+
+  # ------------------------------------------------------------------ 2.5
+  - id: Q-2.5-01
+    domain: D2
+    task_statements: ["2.5"]
+    topic: "Grep vs Glob"
+    type: mcq
+    difficulty: beginner
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 2.5"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "An agent must list every React test file in a claims portal repository. The test files follow the pattern ComponentName.test.tsx and sit in many folders. Which built-in tool fits best?"
+    options:
+      - {key: A, text: "Grep, searching file contents for the word 'test'."}
+      - {key: B, text: "Glob, with the pattern **/*.test.tsx."}
+      - {key: C, text: "Read, opening each folder's files to check their names."}
+      - {key: D, text: "Edit, searching for a unique anchor in each test file."}
+    correct: [B]
+    explanation: "The task is to find files by name pattern, which is exactly what Glob does. **/*.test.tsx matches the pattern in any folder."
+    option_explanations:
+      A: "Grep searches inside files. 'test' appears in many non-test files, and the goal is a name pattern, not content."
+      B: "Correct. Glob matches file paths, and **/*.test.tsx finds every test file whatever folder it is in."
+      C: "Reading files to learn their names wastes context and time; a path pattern answers this directly."
+      D: "Edit changes text inside a file. It isn't a search tool for finding files."
+    hint: "Are you searching for what's inside files, or for file names?"
+
+  - id: Q-2.5-02
+    domain: D2
+    task_statements: ["2.5"]
+    topic: "Edit fallback"
+    type: mcq
+    difficulty: intermediate
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 2.5"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A bank's config file has three identical retry blocks, including the surrounding lines. Claude must change only the second block. Edit keeps failing because the anchor text isn't unique. What should Claude do?"
+    options:
+      - {key: A, text: "Retry Edit with the same anchor text until it succeeds."}
+      - {key: B, text: "Read the full file, change the second block, and Write the whole file back."}
+      - {key: C, text: "Use Edit with replace_all so every copy of the block is changed."}
+      - {key: D, text: "Use Glob to find the second block's location."}
+    correct: [B]
+    explanation: "Edit needs unique anchor text. When the blocks are truly identical, the reliable fallback is Read + Write: load the file, make the precise change, and write it back."
+    option_explanations:
+      A: "The text will never become unique by retrying, so Edit will keep failing the same way."
+      B: "Correct. Read + Write is the reliable fallback when Edit can't find a unique anchor."
+      C: "replace_all would change all three blocks, but only the second one should change."
+      D: "Glob matches file paths, not positions inside a file, so it can't locate a block."
+    current_docs_note: "Current Claude Code docs also allow a longer unique old_string or replace_all; here the blocks and their surroundings are identical and only one should change, so Read + Write is right."
+    hint: "The anchor can't be made unique. What gives you full control of the file?"
+
+  - id: Q-2.5-03
+    domain: D2
+    task_statements: ["2.5"]
+    topic: "Tracing usage through wrapper modules"
+    type: mcq
+    difficulty: certification
+    scenario: S4
+    source_type: official-objective
+    reference: "Exam guide v1.1, task statement 2.5; scenario 4"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "Your developer productivity agent must find every caller of compute_tax in a large legacy codebase before it is changed. Grep for 'compute_tax' finds only 3 callers, but engineers know there are more. compute_tax is re-exported by finance/api.py under other names. What should the agent do next?"
+    options:
+      - {key: A, text: "Read every file in the repository to be sure no caller is missed."}
+      - {key: B, text: "List the names finance/api.py exports for compute_tax, then Grep for each of those names across the codebase."}
+      - {key: C, text: "Use Glob with **/*tax*.py and treat every matching file as a caller."}
+      - {key: D, text: "Run the test suite with Bash and assume any failing test shows a caller."}
+    correct: [B]
+    explanation: "Wrapper modules hide callers behind other names. Identify every exported name first, then search for each one, which finds the callers a single Grep missed."
+    option_explanations:
+      A: "Reading everything floods the context and is slow; targeted Greps for the exported names answer the question directly."
+      B: "Correct. Finding the exported aliases and Grepping each one traces usage across the wrapper reliably."
+      C: "File names don't show who calls a function; callers can live in any file, and many matches won't call it."
+      D: "Tests show only covered paths, and nothing is broken yet, so failures wouldn't reveal callers."
+    hint: "The function is used under names other than compute_tax."

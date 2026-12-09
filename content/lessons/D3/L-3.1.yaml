@@ -1,0 +1,213 @@
+id: L-3.1
+domain: D3
+task_statements: ["3.1"]
+order: 25
+title: "CLAUDE.md hierarchy: user, project and directory instructions"
+level: beginner
+est_minutes: 25
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 3.1; Claude Code docs: memory (code.claude.com/docs/en/memory)"
+last_reviewed: 2026-12-09
+prerequisites: []
+
+objectives:
+  - "Name the three CLAUDE.md levels (user, project, directory) and say who each one reaches."
+  - "Diagnose why a teammate doesn't get an instruction that works for you."
+  - "Keep CLAUDE.md modular with imports and topic files in .claude/rules/."
+  - "Use /memory to check which memory files a session has loaded."
+
+simple_explanation: |
+  **CLAUDE.md** is a plain markdown file of instructions that Claude Code reads at the start of a
+  session. Think of it as standing orders: build commands, coding standards, "always do X" rules.
+  You never have to paste them into the chat again.
+
+  There are three levels, and the level decides **who** gets the instructions:
+
+  - **User level** – `~/.claude/CLAUDE.md` in your home folder. It applies to *all your projects*,
+    but *only for you*. It is not in the repository, so teammates never see it.
+  - **Project level** – `CLAUDE.md` at the repository root, or `.claude/CLAUDE.md`. It is committed
+    to version control, so *everyone who clones the repo* gets it.
+  - **Directory level** – a `CLAUDE.md` inside a subfolder (e.g. `services/payments/CLAUDE.md`).
+    It adds instructions for work in that part of the tree.
+
+  The files don't replace each other. Claude Code combines them, so a session can see your personal
+  preferences, the team standards and the folder-specific notes together.
+
+  Big files get hard to maintain. Two tools keep things **modular**:
+
+  - **Imports** – a line like `@docs/testing-standards.md` pulls another file into CLAUDE.md. The
+    exam guide calls this the "@import syntax".
+  - **`.claude/rules/`** – a folder of small topic files (`testing.md`, `api-conventions.md`,
+    `deployment.md`) used instead of one huge CLAUDE.md.
+
+  When behaviour is odd ("it follows the rule for me but not for Priya"), run **`/memory`**. It lists
+  the memory files for the session so you can see what is, and isn't, in play.
+
+why_it_matters: |
+  A rule only helps if it reaches the people who need it. The most common configuration bug is a
+  team standard sitting in someone's personal `~/.claude/CLAUDE.md`: it works on their machine, and
+  every new joiner silently misses it. Picking the right level is what makes behaviour consistent
+  across a team, and modular files keep the instructions short enough to stay accurate.
+
+how_claude_uses_it: |
+  Claude Code loads the CLAUDE.md files above your working directory when the session starts, plus
+  your user-level file, and joins them into context. Files in subdirectories are added when Claude
+  works with files in those folders. Claude treats this content as standing instructions for every
+  turn, which is why universal standards belong here and one-off tasks don't.
+
+key_concepts:
+  - term: "User-level CLAUDE.md"
+    definition: "~/.claude/CLAUDE.md. Personal instructions for all your projects. Not shared through version control."
+  - term: "Project-level CLAUDE.md"
+    definition: "CLAUDE.md at the repo root or .claude/CLAUDE.md. Committed, so every team member gets it."
+  - term: "Directory-level CLAUDE.md"
+    definition: "A CLAUDE.md in a subfolder that adds instructions for work in that part of the codebase."
+  - term: "Import (@path)"
+    definition: "A line such as @docs/api-standards.md that pulls another file into CLAUDE.md. The guide calls it @import."
+  - term: ".claude/rules/"
+    definition: "A folder of topic-specific rule files used as an alternative to one monolithic CLAUDE.md."
+  - term: "/memory"
+    definition: "A command that lists the memory files for the session and opens them for editing."
+
+business_scenario:
+  industry: enterprise_it
+  title: "The standard that only worked on one laptop"
+  text: |
+    An internal platform team supports 40 developers. Their lead wrote "use the shared logging
+    wrapper, never print()" in her own ~/.claude/CLAUDE.md. Claude followed it perfectly for her,
+    so she assumed the whole team had it. Two new hires kept getting code with print() calls, and
+    reviewers blamed Claude. Running /memory on a new hire's machine showed only the project file,
+    which didn't mention logging. The team moved the rule into the project CLAUDE.md, split their
+    600-line file into .claude/rules/testing.md, logging.md and deployment.md, and imported a shared
+    @docs/service-standards.md into each service's CLAUDE.md. New hires got the same output on day one.
+
+diagram:
+  kind: graphviz
+  caption: "Each level reaches a different audience; Claude Code combines all of them in one session."
+  source: |
+    digraph G {
+      rankdir=TB;
+      user  [label="~/.claude/CLAUDE.md\n(user: only you)"];
+      proj  [label="CLAUDE.md or .claude/CLAUDE.md\n(project: whole team via git)"];
+      dir   [label="services/payments/CLAUDE.md\n(directory: work in that folder)"];
+      rules [label=".claude/rules/*.md\n(topic files)"];
+      imp   [label="@docs/standards.md\n(imported file)"];
+      ctx   [label="Session context\n(all combined)"];
+      user -> ctx;
+      proj -> ctx;
+      dir -> ctx;
+      rules -> ctx;
+      imp -> proj [label="imported by"];
+    }
+
+implementation: |
+  1. **Sort each instruction by audience.** Team standard → project CLAUDE.md. Personal taste →
+     ~/.claude/CLAUDE.md. Only relevant in one folder → that folder's CLAUDE.md.
+  2. **Keep the project file short.** Move topics into `.claude/rules/` (e.g. `testing.md`,
+     `api-conventions.md`, `deployment.md`).
+  3. **Import shared standards** where they apply, e.g. `@../../docs/payments-standards.md` in the
+     payments package's CLAUDE.md, chosen by the people who know that package.
+  4. **Commit** the project file, rules and imported docs so every clone gets them.
+  5. **Verify** on a clean machine or account: start a session, run `/memory`, and check the project
+     files are listed. Ask Claude to state the rule back to you.
+
+code:
+  language: markdown
+  caption: "A modular project CLAUDE.md that imports shared standards (illustrative)."
+  runnable: false
+  source: |
+    # Project instructions
+    <!-- File: CLAUDE.md at the repo root. Committed, so the whole team gets it. -->
+
+    ## Build and test
+    - Build: `make build`
+    - Run unit tests: `make test`
+
+    ## Universal standards
+    - Use the shared logging wrapper (`lib/log`). Never use print().
+    - Money is stored in integer minor units, never float.
+
+    ## Shared standards (imported)
+    @docs/service-standards.md
+    @docs/security-baseline.md
+
+    <!-- Topic rules live in separate files:
+         .claude/rules/testing.md
+         .claude/rules/api-conventions.md
+         .claude/rules/deployment.md
+         Personal preferences (editor habits, your own aliases) go in
+         ~/.claude/CLAUDE.md – not here. Teammates won't see them. -->
+
+common_mistakes:
+  - mistake: "Putting team conventions in ~/.claude/CLAUDE.md."
+    fix: "User-level files are personal and not in version control. Put team rules in the project CLAUDE.md or .claude/rules/."
+  - mistake: "Growing one CLAUDE.md to hundreds of lines covering every topic."
+    fix: "Split topics into .claude/rules/ files and import shared standards where they apply."
+  - mistake: "Guessing why behaviour differs between two developers."
+    fix: "Run /memory in both sessions and compare which memory files are listed."
+
+exam_tips:
+  - "'Works for me but not for the new team member' almost always means the instruction is in user-level config. The fix is to move it to the project level."
+  - "If an option says 'add it to each developer's ~/.claude/CLAUDE.md', it is the distractor for a team-wide rule: it isn't version-controlled and drifts."
+  - "Know the three paths by heart: ~/.claude/CLAUDE.md, CLAUDE.md or .claude/CLAUDE.md at the root, and subdirectory CLAUDE.md files."
+
+current_docs_note: |
+  The exam guide calls imports "@import syntax". In current Claude Code docs there is no `@import`
+  keyword: you write `@path/to/file` (relative to the file that contains it, or absolute, or
+  `@~/...` for your home folder). Imports can nest up to four levels deep. Imports organise a file
+  but don't reduce context, because imported files load with the CLAUDE.md that imports them.
+  Current docs also describe `CLAUDE.local.md` for personal, git-ignored project notes, and say a
+  subdirectory CLAUDE.md loads on demand when Claude works with files in that folder.
+
+interview_questions:
+  - q: "A rule in CLAUDE.md works for one developer but not for others. How do you debug it?"
+    a: "I'd run /memory in both sessions and compare the listed files. Usually the rule lives in the first developer's ~/.claude/CLAUDE.md, which is personal and not in git. Moving it to the project CLAUDE.md or a .claude/rules/ file fixes it for everyone."
+  - q: "When would you use imports or .claude/rules/ instead of a single CLAUDE.md?"
+    a: "When the file grows past what people can keep accurate. I split it by topic into .claude/rules/ files like testing.md and deployment.md, and import shared standards into each package's CLAUDE.md where the package owners know they apply."
+
+lab:
+  title: "Set up a team CLAUDE.md hierarchy"
+  exercise: EX2
+  goal: "Create project-level instructions every teammate receives, keep them modular, and verify what loads."
+  steps:
+    - "In a sample repo, run Claude Code and ask it to describe your logging convention. Note that it doesn't know one."
+    - "Create CLAUDE.md at the repo root with build commands and one universal rule (e.g. 'use lib/log, never print()')."
+    - "Create docs/service-standards.md with two more standards and add the line @docs/service-standards.md to CLAUDE.md."
+    - "Create .claude/rules/testing.md with your testing conventions (no frontmatter yet)."
+    - "Put one personal preference in ~/.claude/CLAUDE.md, e.g. 'explain changes in bullet points'."
+    - "Start a new session and run /memory. Check that the user and project files are listed."
+    - "Ask Claude to list every logging and testing rule it is following, and compare with your files."
+  starter_code:
+    language: markdown
+    caption: "Starter docs/service-standards.md"
+    runnable: false
+    source: |
+      # Service standards
+      - Every HTTP handler validates its input before calling a service.
+      - Return errors in the shared { "error": { "code", "message" } } shape.
+  self_check:
+    - "If a teammate clones the repo, which of your rules will they get, and which won't they get?"
+    - "Where would you put a rule that only applies inside services/payments/?"
+    - "What does /memory show that helps you debug a missing instruction?"
+  expected_result: "A new session states the logging, service and testing rules from the project files. /memory lists your user file and the project file, and the personal preference is only in ~/.claude/CLAUDE.md."
+
+reteach:
+  analogy: |
+    Think of a bank branch. Head office policy is posted for every employee (project CLAUDE.md).
+    The vault room has its own extra notice on the door (directory CLAUDE.md). And a cashier keeps
+    a sticky note on their own desk (user CLAUDE.md). If a rule every cashier must follow is only
+    on one person's sticky note, the next cashier never sees it.
+  industry_example:
+    industry: banking
+    title: "Card team onboarding"
+    text: |
+      A bank's card-processing team had a rule, "never log full card numbers; mask all but the last
+      four", in one senior engineer's ~/.claude/CLAUDE.md. A contractor's first PR logged full card
+      numbers in a debug line. /memory on the contractor's machine showed no such rule. The team moved
+      it into the project CLAUDE.md and a .claude/rules/pci-logging.md file, so every clone got it.
+  contrast:
+    tempting: "Ask each developer to copy the team rules into their own ~/.claude/CLAUDE.md."
+    correct: "Put team rules in the project CLAUDE.md (or .claude/rules/) and commit them."
+    why: "User-level files aren't version-controlled, so copies drift and new joiners miss them; the project level reaches everyone."
+
+knowledge_check: ["Q-3.1-01", "Q-3.1-02", "Q-3.1-03"]

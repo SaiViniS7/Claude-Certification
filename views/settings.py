@@ -51,6 +51,21 @@ with tab_profile:
                     exam_date=exam_date.isoformat() if has_date else None,
                 )
             st.success("Profile saved.")
+    with st.container(border=True):
+        st.markdown("**Learning order**")
+        gating_now = bool(settings["learning"]["gating"])
+        unlock_all = st.toggle(
+            "Unlock all lessons",
+            value=not gating_now,
+            help="By default each lesson opens after you pass the previous lesson's knowledge check (teach before test).",
+        )
+        if unlock_all == gating_now:
+            config.save_overrides({"learning": {"gating": not unlock_all}})
+            st.rerun()
+        st.caption(
+            f"Off (recommended): lessons open in order, and a knowledge check of {settings['learning']['check_pass_pct']}% "
+            "or more completes a lesson."
+        )
     st.caption(
         f"Study time counts while you interact with the app; gaps over "
         f"{settings['activity']['idle_cutoff_seconds'] // 60} minutes are treated as breaks. "

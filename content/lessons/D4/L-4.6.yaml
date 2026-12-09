@@ -1,0 +1,135 @@
+id: L-4.6
+domain: D4
+task_statements: ["4.6"]
+order: 6
+title: "Multi-instance and multi-pass review"
+level: advanced
+est_minutes: 20
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 4.6"
+last_reviewed: 2026-12-09
+prerequisites: ["L-4.5"]
+
+objectives:
+  - "Explain why a model reviewing its own work in the same session misses errors."
+  - "Use an independent instance as reviewer instead of self-review instructions."
+  - "Split large reviews into per-file passes plus a cross-file integration pass."
+  - "Add a verification pass with per-finding confidence to route results."
+
+simple_explanation: |
+  If you ask Claude to write something and then, in the same conversation, "check your work", it
+  checks it with the **same reasoning** that produced it. It already "knows" why each line looks
+  right, so it tends to confirm its own choices. That's why **self-review in the same session is
+  weak** – the context that caused a mistake is still there.
+
+  An **independent instance** – a fresh call or session that sees only the output (and the
+  requirements), not the original reasoning – reviews it like a new colleague would. It catches more
+  problems than adding "be critical of your answer" or giving the first instance more thinking time.
+
+  Big reviews have a second problem: **attention dilution**. One prompt with 40 changed files gives
+  each file less attention. Instead:
+
+  - **Per-file passes** – review each file on its own for local issues.
+  - **Integration pass** – a separate pass looks across files for problems that only appear together
+    (a changed function signature, a renamed field used elsewhere).
+
+  Finally, a **verification pass** can re-check each finding and give it a **confidence** score.
+  High-confidence findings are posted automatically; low-confidence ones go to a person.
+
+why_it_matters: |
+  Reviews in CI, contract analysis and extraction QA rely on catching errors reliably. The exam
+  expects you to know that a separate reviewer beats self-review, and how to structure multi-pass
+  reviews so nothing is diluted or missed between files.
+
+how_claude_uses_it: |
+  A model's output depends on everything in its context. A fresh instance has no prior reasoning to
+  defend, so it judges the artefact on its merits. Smaller, focused contexts (one file, one concern)
+  also get more careful attention than one huge prompt.
+
+key_concepts:
+  - term: "Self-review bias"
+    definition: "A model reviewing its own output in the same context tends to repeat the reasoning that produced the errors."
+  - term: "Independent reviewer instance"
+    definition: "A separate call or session that sees the output and requirements but not the generator's reasoning."
+  - term: "Attention dilution"
+    definition: "Quality drops when one prompt has to cover too much material at once."
+  - term: "Verification pass"
+    definition: "A follow-up pass that re-checks each finding and assigns confidence for routing."
+
+business_scenario:
+  industry: enterprise_it
+  title: "Reviewing a 30-file pull request"
+  text: |
+    An IT platform team let the same Claude Code session that generated a large refactor also review
+    it. The review said everything looked good, and the merge broke two services that used a renamed
+    config key. They changed the pipeline. An independent CI session now reviews each changed file
+    separately, then a second pass sees only the per-file summaries and the dependency map and looks
+    for cross-file breaks. A final verification pass scores each finding. High-confidence findings are
+    posted to the PR, and the rest go to a reviewer's queue.
+
+diagram:
+  kind: graphviz
+  caption: "Independent per-file passes, an integration pass, then verification and routing."
+  source: |
+    digraph G {
+      gen [label="Generator session\n(writes the code)"];
+      f1 [label="Pass: file 1"];
+      f2 [label="Pass: file 2"];
+      fn [label="Pass: file N"];
+      integ [label="Integration pass\n(cross-file issues)"];
+      verify [label="Verification pass\n(confidence per finding)"];
+      post [label="Post to PR"];
+      human [label="Human queue"];
+      gen -> f1; gen -> f2; gen -> fn;
+      f1 -> integ; f2 -> integ; fn -> integ;
+      integ -> verify;
+      verify -> post [label="high"];
+      verify -> human [label="low"];
+    }
+
+implementation: |
+  1. Never use the generating session as the reviewer. Start a separate instance with only the artefact and the requirements.
+  2. For large changes, run one focused review per file (these can run in parallel).
+  3. Run an integration pass over the per-file results plus cross-file context (interfaces, call sites).
+  4. Run a verification pass that re-checks each finding and assigns a confidence.
+  5. Route by confidence: post high-confidence findings, queue low-confidence ones for people.
+  6. Measure false positives per pass and tune the criteria (see lesson 4.1).
+
+common_mistakes:
+  - mistake: "Adding 'now critically review your answer' at the end of the generating conversation."
+    fix: "Use a separate instance that doesn't share the generator's reasoning."
+  - mistake: "Reviewing a huge change set in a single prompt."
+    fix: "Split into per-file passes plus a separate integration pass."
+  - mistake: "Assuming more thinking time in the same session equals independent review."
+    fix: "Extended thinking still starts from the same context; an independent instance is more effective."
+
+exam_tips:
+  - "If the options include 'self-review instruction', 'more thinking' and 'independent instance', the exam's answer is the independent instance."
+  - "Large reviews: per-file local passes plus a cross-file integration pass."
+  - "Confidence scores per finding exist to route findings, not to decide whether to review at all."
+
+interview_questions:
+  - q: "Why not let the model that wrote the code review it?"
+    a: "It keeps the same context and reasoning that produced any mistakes, so it tends to confirm its own choices. An independent instance that sees only the code and the requirements reviews it fresh and catches more issues."
+  - q: "How would you structure an automated review of a very large pull request?"
+    a: "Run focused per-file reviews in parallel, then an integration pass that looks at interfaces and call sites across files, then a verification pass that assigns confidence per finding. Post the high-confidence findings and queue the rest for a human."
+
+reteach:
+  analogy: |
+    Proofreading your own essay is hard because you read what you meant, not what you wrote. A
+    friend who never saw your draft notes spots the missing word at once. A long essay also gets a
+    better read chapter by chapter, followed by one read of the overall argument.
+  industry_example:
+    industry: insurance
+    title: "Underwriting summary checks"
+    text: |
+      An insurer generates underwriting summaries with Claude. A separate reviewer instance compares
+      each summary with the source documents, section by section. A final pass checks the whole
+      summary for contradictions between sections. Findings with low confidence go to a senior
+      underwriter.
+  contrast:
+    tempting: "Ask the same session to double-check its work, perhaps with more thinking time."
+    correct: "Have an independent instance review it, in focused passes, with a verification step."
+    why: "The original context carries the original reasoning, mistakes included."
+
+knowledge_check: ["Q-4.6-01", "Q-4.6-02", "Q-4.6-03"]

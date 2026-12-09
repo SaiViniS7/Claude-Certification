@@ -1,0 +1,215 @@
+id: L-3.2
+domain: D3
+task_statements: ["3.2"]
+order: 26
+title: "Custom slash commands and skills: scope, frontmatter and isolation"
+level: intermediate
+est_minutes: 30
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 3.2; Claude Code docs: skills (code.claude.com/docs/en/skills)"
+last_reviewed: 2026-12-09
+prerequisites: ["L-3.1"]
+
+objectives:
+  - "Choose between project scope (.claude/commands/, .claude/skills/) and personal scope (~/.claude/...)."
+  - "Configure SKILL.md frontmatter: context: fork, allowed-tools and argument-hint."
+  - "Explain why context: fork keeps verbose skill output out of the main conversation."
+  - "Decide whether an instruction belongs in a skill (on demand) or in CLAUDE.md (always loaded)."
+
+simple_explanation: |
+  A **custom slash command** is a saved prompt you run by typing `/name`. A **skill** is the richer
+  version: a folder with a `SKILL.md` file (plus optional supporting files) that packages a
+  repeatable workflow.
+
+  **Where the file lives decides who gets it:**
+
+  | Kind | Team (committed to git) | Personal (only you) |
+  |---|---|---|
+  | Command | `.claude/commands/review.md` | `~/.claude/commands/review.md` |
+  | Skill | `.claude/skills/<name>/SKILL.md` | `~/.claude/skills/<name>/SKILL.md` |
+
+  Want your own twist on a team skill? Create a **personal variant with a different name** in
+  `~/.claude/skills/` so teammates aren't affected.
+
+  **SKILL.md frontmatter** (the YAML between `---` lines at the top) configures the skill. Three
+  keys the exam names:
+
+  - **`context: fork`** – run the skill in an **isolated sub-agent context**. The sub-agent does the
+    noisy work (reading 50 files, brainstorming ten options) and only its result comes back. Your
+    main conversation stays clean.
+  - **`allowed-tools`** – list the tools the skill may use while it runs, e.g. only read and search
+    tools, so a reporting skill can't make destructive changes.
+  - **`argument-hint`** – a hint such as `[module-path]` that tells developers which argument the
+    skill needs.
+
+  **Skills vs CLAUDE.md:** CLAUDE.md is *always loaded* – use it for universal standards. A skill is
+  *on demand* – use it for a task-specific workflow you run sometimes ("generate a migration plan",
+  "write release notes").
+
+why_it_matters: |
+  Teams repeat the same workflows every day: reviews, release notes, codebase analysis. Shared
+  commands and skills make them consistent and one keystroke away. Getting the details right
+  matters: a skill in the wrong folder never reaches the team, a verbose skill without
+  context: fork floods the main session, and an unrestricted skill can change files it should only read.
+
+how_claude_uses_it: |
+  Claude Code lists available skills by their descriptions so it knows they exist, but loads a
+  skill's full content only when it is invoked. With context: fork, Claude Code starts a sub-agent,
+  gives it the skill content as its prompt, and returns the result to your conversation. That
+  sub-agent doesn't see your conversation history, so the skill's instructions must stand on their own.
+
+key_concepts:
+  - term: "Project-scoped command/skill"
+    definition: "Lives in .claude/commands/ or .claude/skills/ in the repo. Shared with the team via version control."
+  - term: "User-scoped command/skill"
+    definition: "Lives in ~/.claude/commands/ or ~/.claude/skills/. Personal; teammates don't get it."
+  - term: "context: fork"
+    definition: "SKILL.md frontmatter that runs the skill in an isolated sub-agent, so its output doesn't pollute the main conversation."
+  - term: "allowed-tools"
+    definition: "SKILL.md frontmatter listing the tools the skill uses while it runs (exam framing: restricts tool access)."
+  - term: "argument-hint"
+    definition: "SKILL.md frontmatter that shows which arguments the skill expects, e.g. [module-path]."
+
+business_scenario:
+  industry: banking
+  title: "A shared analysis skill for a core-banking migration"
+  text: |
+    A bank's ledger team kept asking Claude to "analyse the interest module before we change it".
+    Each analysis read 60+ files and left the main session so full that later answers got vague.
+    Each developer also phrased the request differently, so results varied. The team created
+    .claude/skills/analyze-module/SKILL.md with context: fork so the reading happens in a sub-agent
+    and only a one-page summary returns. They set allowed-tools to read and search tools only, so
+    the analysis can't edit code, and argument-hint: "[module-path]" so people know what to pass.
+    It is committed, so every developer runs the same /analyze-module. One developer who wanted a
+    longer report made ~/.claude/skills/analyze-module-detailed/ instead of editing the team skill.
+
+diagram:
+  kind: graphviz
+  caption: "With context: fork the verbose work happens in a sub-agent; only the summary returns."
+  source: |
+    digraph G {
+      rankdir=LR;
+      main  [label="Main conversation"];
+      call  [label="/analyze-module src/interest"];
+      fork  [label="Forked sub-agent\n(own context)"];
+      tools [label="Read / Grep / Glob\n(allowed-tools)"];
+      sum   [label="Short summary"];
+      main -> call -> fork;
+      fork -> tools [label="60+ file reads"];
+      tools -> fork;
+      fork -> sum -> main;
+    }
+
+implementation: |
+  1. **Pick the scope.** Team workflow → `.claude/skills/<name>/SKILL.md` (or `.claude/commands/`).
+     Personal → `~/.claude/skills/` with a *different name* from any team skill.
+  2. **Write a clear description** so people (and Claude) know when to use it.
+  3. **Add `context: fork`** if the skill reads a lot or explores alternatives, so the main session
+     only gets the result. Write the instructions so they stand alone.
+  4. **Set `allowed-tools`** to the minimum the task needs (e.g. read and search only for analysis).
+  5. **Add `argument-hint`** for any required parameter, and use `$ARGUMENTS` in the body.
+  6. **Commit** project skills and commands so every clone gets them. Keep always-true standards in
+     CLAUDE.md, not in a skill.
+
+code:
+  language: markdown
+  caption: ".claude/skills/analyze-module/SKILL.md – a forked, read-only analysis skill (illustrative)."
+  runnable: false
+  source: |
+    ---
+    name: analyze-module
+    description: Analyse a module before changing it. Maps entry points, dependencies and risky areas.
+    argument-hint: "[module-path]"
+    context: fork
+    allowed-tools: Read Grep Glob
+    ---
+
+    Analyse the module at $ARGUMENTS. You have no prior conversation context.
+
+    1. Find the entry points and public functions.
+    2. List the modules it imports and the modules that import it.
+    3. Flag risky areas: money arithmetic, rounding, date handling, missing tests.
+
+    Return ONE page:
+    - Purpose (2 sentences)
+    - Dependencies (in / out)
+    - Top 5 risks with file:line
+    - Suggested order of change
+
+common_mistakes:
+  - mistake: "Putting a team command in ~/.claude/commands/ and wondering why nobody else has it."
+    fix: "Team commands and skills go in .claude/commands/ or .claude/skills/ in the repo, committed to git."
+  - mistake: "Running a verbose codebase-analysis skill in the main context."
+    fix: "Add context: fork so the sub-agent's file reads stay out of the main conversation."
+  - mistake: "Editing the shared team skill to suit your own taste."
+    fix: "Create a personal variant with a different name in ~/.claude/skills/."
+  - mistake: "Putting a rarely used, task-specific workflow in CLAUDE.md."
+    fix: "CLAUDE.md is always loaded. Put on-demand workflows in a skill."
+
+exam_tips:
+  - "'Available to every developer who clones the repo' → .claude/commands/ or .claude/skills/. '~/.claude/...' options are personal and are the distractor."
+  - "'Verbose output fills the main session' or 'brainstorming pollutes the conversation' → context: fork."
+  - "'Prevent the skill from making destructive changes' → allowed-tools. 'Developers forget the required parameter' → argument-hint."
+  - "Always-loaded universal standard → CLAUDE.md. Task-specific, run-when-needed workflow → skill."
+
+current_docs_note: |
+  Current Claude Code docs say custom commands have been merged into skills. Files in
+  `.claude/commands/` keep working, but skills are preferred for new work; if a skill and a command
+  share a name, the skill runs. The exam still uses `.claude/commands/`, so answer with that.
+  Two frontmatter details differ from the guide's wording: current docs describe `allowed-tools` as
+  tools Claude may use *without asking permission* while the skill runs (other tools stay governed
+  by normal permissions), and a separate `disallowed-tools` key removes tools. `argument-hint` is
+  shown during autocomplete. Also, if a personal and a project skill have the same name, the
+  personal one wins – one more reason to give personal variants a different name.
+
+interview_questions:
+  - q: "When would you use context: fork on a skill?"
+    a: "When the skill produces a lot of intermediate output, like reading dozens of files for a codebase analysis or brainstorming many alternatives. Forking runs it in an isolated sub-agent, so only the result returns and the main conversation keeps its context for the real work."
+  - q: "How do you decide between a skill and an instruction in CLAUDE.md?"
+    a: "CLAUDE.md is loaded in every session, so it's for universal standards that always apply. A skill loads on demand, so it's for task-specific workflows you run sometimes. Putting workflows in CLAUDE.md wastes context in every session."
+
+lab:
+  title: "Build a forked, restricted team skill"
+  exercise: EX2
+  goal: "Create a project skill with context: fork, allowed-tools and argument-hint, and confirm it runs in isolation."
+  steps:
+    - "Create .claude/skills/analyze-module/SKILL.md using the lesson's code as a starting point."
+    - "Run /analyze-module with a real folder from your repo. Check the main conversation only receives the summary."
+    - "Run it once without context: fork and compare how much file-reading output lands in the main session."
+    - "Create .claude/commands/release-notes.md with a short prompt that drafts release notes from recent commits."
+    - "Create a personal variant ~/.claude/skills/analyze-module-brief/SKILL.md that returns 5 bullet points."
+    - "Commit the .claude/ folder and confirm (or ask a teammate to confirm) that /analyze-module and /release-notes appear after a fresh clone."
+  starter_code:
+    language: markdown
+    caption: "Starter .claude/commands/release-notes.md"
+    runnable: false
+    source: |
+      Draft release notes from the commits since the last tag.
+      Group them under Features, Fixes and Internal. One line each. No marketing language.
+  self_check:
+    - "Which of your files will a teammate get after cloning, and which won't they get?"
+    - "What did you observe in the main conversation with and without context: fork?"
+    - "Why does the personal variant have a different name from the team skill?"
+  expected_result: "/analyze-module returns a one-page summary without flooding the main session. The team skill and command come with the repo. The personal variant exists only in your home folder."
+
+reteach:
+  analogy: |
+    A skill with context: fork is like sending a junior analyst into the archive room. They read
+    every file in there, then come back with a one-page memo. You never see the boxes, only the
+    memo. allowed-tools is the archive badge that lets them read but not shred. argument-hint is
+    the form field that says "which archive box?".
+  industry_example:
+    industry: insurance
+    title: "Brainstorming pricing options without the noise"
+    text: |
+      An insurer's pricing team used Claude to brainstorm ways to restructure a rating engine. Each
+      brainstorm produced pages of options, and the main session lost track of the actual task. They
+      built .claude/skills/rating-options/SKILL.md with context: fork and argument-hint:
+      "[product-line]". The forked sub-agent explores freely and returns the top three options with
+      trade-offs, so the main conversation stays focused on implementation.
+  contrast:
+    tempting: "Run the analysis in the main session and use /compact afterwards to clear the noise."
+    correct: "Give the skill context: fork so the noisy work never enters the main conversation."
+    why: "Forking isolates the output from the start; compacting after the fact loses detail and costs a step."
+
+knowledge_check: ["Q-3.2-01", "Q-3.2-02", "Q-3.2-03"]

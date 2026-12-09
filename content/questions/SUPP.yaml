@@ -1,0 +1,97 @@
+# Supplementary (not on the exam) – original practice questions. These never count toward readiness.
+questions:
+  - id: Q-SUPP-01-01
+    domain: SUPP
+    topic: "Choosing a surface"
+    type: mcq
+    difficulty: beginner
+    source_type: supplementary
+    reference: "Anthropic product documentation"
+    last_reviewed: 2026-12-09
+    industry: enterprise_it
+    stem: "A team wants Claude to review every pull request automatically inside their CI pipeline. Which surface fits best?"
+    options:
+      - {key: A, text: "The Claude mobile app."}
+      - {key: B, text: "Claude Code running non-interactively in the pipeline."}
+      - {key: C, text: "An MCP server on its own."}
+      - {key: D, text: "A human copying diffs into a chat window."}
+    correct: [B]
+    explanation: "Claude Code is built for coding work and can run non-interactively, so it fits a CI review step."
+    option_explanations:
+      A: "The mobile app is for people chatting with Claude; it can't be called from a CI pipeline."
+      B: "Correct. Claude Code reads the repository, follows CLAUDE.md and can run without a person in CI."
+      C: "An MCP server provides tools or data; it doesn't run a model or perform a review by itself."
+      D: "Manual copying doesn't scale and isn't automated, which is the whole requirement."
+    hint: "Which surface is designed for code and can run unattended?"
+
+  - id: Q-SUPP-01-02
+    domain: SUPP
+    topic: "What MCP is"
+    type: mcq
+    difficulty: intermediate
+    source_type: supplementary
+    reference: "modelcontextprotocol.io introduction"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "A bank wants several Claude-based agents to use the same core-banking lookup without each team writing its own integration. What does MCP offer here?"
+    options:
+      - {key: A, text: "A way to train Claude on the bank's data."}
+      - {key: B, text: "A standard way to expose the lookup once as a server that any MCP-capable client can use."}
+      - {key: C, text: "A faster version of the Claude model."}
+      - {key: D, text: "A database that stores conversation history."}
+    correct: [B]
+    explanation: "MCP standardises how tools and data are connected, so one server can serve many agents and clients."
+    option_explanations:
+      A: "MCP doesn't train or fine-tune models; it connects them to tools and data at run time."
+      B: "Correct. One MCP server for the lookup can be reused by every MCP-capable agent."
+      C: "MCP is a protocol for integrations, not a model or a speed feature."
+      D: "MCP isn't a storage system for conversations; history is managed by the application."
+    hint: "Think 'connector standard', not 'model feature'."
+
+  - id: Q-SUPP-02-01
+    domain: SUPP
+    topic: "Stateless API"
+    type: mcq
+    difficulty: beginner
+    source_type: supplementary
+    reference: "Claude API docs: Messages API"
+    last_reviewed: 2026-12-09
+    industry: insurance
+    stem: "A chatbot built on the Messages API forgets what the customer said in earlier turns. What is the most likely cause?"
+    options:
+      - {key: A, text: "max_tokens is set too low."}
+      - {key: B, text: "The app sends only the newest message instead of the full conversation history."}
+      - {key: C, text: "The system prompt is too long."}
+      - {key: D, text: "The model's memory needs to be switched on in the console."}
+    correct: [B]
+    explanation: "The Messages API is stateless, so the app must send the full history on every request."
+    option_explanations:
+      A: "A low max_tokens cuts off replies, but it doesn't make Claude forget earlier turns."
+      B: "Correct. Without the earlier turns in the request, Claude has no way to know what was said."
+      C: "A long system prompt doesn't remove earlier turns from the conversation."
+      D: "There is no switch that makes the API remember conversations; the client sends the history."
+    hint: "Where does the conversation history live?"
+
+  - id: Q-SUPP-02-02
+    domain: SUPP
+    topic: "stop_reason"
+    type: mcq
+    difficulty: intermediate
+    source_type: supplementary
+    reference: "Claude API docs: handling stop reasons"
+    last_reviewed: 2026-12-09
+    industry: banking
+    stem: "Some answers from your banking assistant end mid-sentence. Which stop_reason should your code check for, and handle, in this case?"
+    options:
+      - {key: A, text: "end_turn"}
+      - {key: B, text: "tool_use"}
+      - {key: C, text: "max_tokens"}
+      - {key: D, text: "stop_sequence"}
+    correct: [C]
+    explanation: "max_tokens means the reply hit the output limit, so it may be cut off and needs handling."
+    option_explanations:
+      A: "end_turn means Claude finished naturally, so the answer would be complete."
+      B: "tool_use means Claude is asking for a tool to run, not that its text was truncated."
+      C: "Correct. Hitting max_tokens is what cuts a reply off mid-sentence."
+      D: "stop_sequence means one of your custom stop strings was produced, which you'd have set on purpose."
+    hint: "Which value means 'ran out of room'?"

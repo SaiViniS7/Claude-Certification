@@ -1,0 +1,208 @@
+id: L-4.3
+domain: D4
+task_statements: ["4.3"]
+order: 3
+title: "Structured output with tool use and JSON schemas"
+level: intermediate
+est_minutes: 30
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 4.3; Claude API docs: tool use (define tools), structured outputs"
+last_reviewed: 2026-12-09
+prerequisites: ["L-4.2"]
+
+objectives:
+  - "Explain why a tool with a JSON schema is the most reliable way to get schema-shaped output."
+  - "Choose between tool_choice auto, any and a forced tool, as the exam frames them."
+  - "Design schemas with nullable fields and enums with 'other'/'unclear' to prevent invented values."
+  - "Explain why a valid schema does not guarantee correct content."
+
+simple_explanation: |
+  If you ask Claude for "JSON please" in plain text, you usually get JSON, but sometimes with a
+  missing bracket, an extra comment or a different field name. Code that parses it then breaks.
+
+  A more reliable way is to **define a tool** whose `input_schema` is the JSON shape you want, for
+  example `record_invoice` with fields `vendor`, `invoice_date`, `total`. Claude "calls" the tool by
+  producing arguments that match the schema. You never run anything: you just read the tool-call
+  arguments as your structured result.
+
+  **`tool_choice`** controls whether Claude must use a tool (exam framing):
+
+  - `auto` – Claude decides; it may answer in plain text instead.
+  - `any` – Claude must call *some* tool from the list.
+  - `{"type": "tool", "name": "record_invoice"}` – Claude must call *that* tool.
+
+  Good schemas also prevent made-up data:
+
+  - Make fields **nullable** when the document might not contain them, so Claude can return `null`
+    instead of guessing.
+  - Use **enums** for categories, and add `"other"` (with a free-text detail field) and `"unclear"`
+    so the model isn't forced into a wrong bucket.
+
+  Remember the limit: a schema guarantees the **shape**, not the **truth**. A total that doesn't
+  match the line items is still valid JSON. That's what validation (lesson 4.4) is for.
+
+why_it_matters: |
+  Extraction pipelines feed databases, payment systems and reports. One unparseable or invented
+  value can stop a batch or put a wrong amount into a ledger. Schema-enforced output removes the
+  syntax failures, and careful schema design reduces the semantic ones.
+
+how_claude_uses_it: |
+  When tools are provided, Claude reads each tool's name, description and input schema and decides
+  whether to call one. The arguments it produces follow the schema. With strict tool settings or
+  structured outputs, the API constrains generation to the schema, so the arguments always parse.
+
+key_concepts:
+  - term: "input_schema"
+    definition: "The JSON Schema in a tool definition that describes the arguments Claude must produce."
+  - term: "tool_choice"
+    definition: "Controls tool use: auto (model decides), any (must use a tool), or a forced named tool (exam framing)."
+  - term: "Nullable field"
+    definition: "A field that may be null, so the model can say 'not present' instead of inventing a value."
+  - term: "Syntactic vs semantic validity"
+    definition: "Valid JSON in the right shape vs values that are actually correct and consistent."
+
+business_scenario:
+  industry: enterprise_it
+  title: "Vendor invoices into the ERP"
+  text: |
+    A company's shared-services team receives thousands of PDF invoices a month. A first prototype
+    asked Claude to "return the invoice as JSON" and failed on about 3% of documents with broken
+    JSON or renamed keys. The team defined a `record_invoice` tool with a strict schema: required
+    vendor and total, a nullable purchase_order, and a currency enum with "other". Parse failures
+    went to zero. A few invoices still had totals that didn't match their line items. That was a
+    semantic problem, so the team added a validation step (lesson 4.4).
+
+diagram:
+  kind: graphviz
+  caption: "The tool's schema shapes the output; your code validates the meaning."
+  source: |
+    digraph G {
+      rankdir=LR;
+      doc [label="Invoice text"];
+      tool [label="Tool: record_invoice\ninput_schema = JSON Schema"];
+      claude [label="Claude"];
+      call [label="tool_use block\n(arguments match schema)"];
+      check [label="Your code:\nsemantic checks"];
+      erp [label="ERP"];
+      doc -> claude; tool -> claude; claude -> call -> check -> erp;
+    }
+
+implementation: |
+  1. Write the JSON Schema for the record you need. Mark truly required fields as required.
+  2. Make fields nullable where the source might not contain them.
+  3. Use enums for categories; add "other" (+ a detail field) and "unclear".
+  4. Put the schema in a tool definition with a clear name and description.
+  5. Make sure Claude uses the tool (see the current docs note for today's recommended setting).
+  6. Read the tool_use block's `input` as your record, then run semantic checks before storing it.
+  7. Add format rules to the prompt (e.g. "dates as YYYY-MM-DD") – the schema can't express everything.
+
+code:
+  language: python
+  caption: "Extracting an invoice through a tool schema (illustrative; uses auto + strict, which works on current models)."
+  runnable: false
+  source: |
+    import os
+    import anthropic
+
+    record_invoice = {
+        "name": "record_invoice",
+        "description": "Record the fields of one vendor invoice. Use null for anything the invoice doesn't state.",
+        "strict": True,
+        "input_schema": {
+            "type": "object",
+            "properties": {
+                "vendor": {"type": "string"},
+                "invoice_date": {"type": ["string", "null"], "description": "YYYY-MM-DD"},
+                "purchase_order": {"type": ["string", "null"]},
+                "currency": {"type": "string", "enum": ["USD", "EUR", "GBP", "INR", "other"]},
+                "currency_other": {"type": ["string", "null"]},
+                "total": {"type": "number"},
+            },
+            "required": ["vendor", "invoice_date", "purchase_order", "currency", "currency_other", "total"],
+            "additionalProperties": False,
+        },
+    }
+
+    client = anthropic.Anthropic()
+    response = client.messages.create(
+        model=os.environ["MODEL_ID"],
+        max_tokens=1024,
+        tools=[record_invoice],
+        tool_choice={"type": "auto"},
+        system="Always record the invoice with the record_invoice tool.",
+        messages=[{"role": "user", "content": invoice_text}],
+    )
+    invoice = next(b.input for b in response.content if b.type == "tool_use")
+
+common_mistakes:
+  - mistake: "Asking for JSON in plain text and parsing it with string tricks."
+    fix: "Define a tool (or use structured outputs) so the output follows a schema."
+  - mistake: "Making every field required, so the model must fill fields the document doesn't have."
+    fix: "Make such fields nullable and tell the model to use null when a value is absent."
+  - mistake: "Assuming schema-valid output is correct."
+    fix: "Add semantic checks: totals add up, dates are plausible, IDs exist."
+
+exam_tips:
+  - "The exam treats tool_use with a JSON schema as the most reliable way to get structured output."
+  - "Exam framing: 'must call a tool but any is fine' → any; 'must call this specific tool' → forced; auto may reply in text."
+  - "'Valid JSON but totals don't match' is a semantic problem: schemas don't fix it, validation does."
+
+current_docs_note: |
+  The exam guide teaches tool_choice "any" and forced {"type": "tool"} for guaranteed tool calls.
+  On the newest Claude models (for example Opus 5.5 and Sonnet 5.5) the API currently rejects those
+  two settings with HTTP 400. The current pattern is tool_choice "auto" with "strict": true on the
+  tool, plus an instruction to use it – or the structured outputs feature. Answer exam questions
+  with the guide's framing; write real code with the current pattern.
+
+interview_questions:
+  - q: "How do you get reliable JSON out of Claude for a downstream system?"
+    a: "Define the target shape as a JSON Schema in a tool definition (or use structured outputs), so the output is constrained to the schema. Design it with nullable fields and enums with other/unclear, add format rules in the prompt, and still validate the values, because a schema guarantees shape, not correctness."
+  - q: "Why would you add 'unclear' to an enum?"
+    a: "Without it the model has to pick one of the real categories even when the source doesn't support any of them, which produces confident but wrong labels. 'unclear' lets it say so, and you can route those records to a person."
+
+lab:
+  title: "Build a schema-enforced invoice extractor"
+  exercise: EX3
+  goal: "Extract invoice fields through a tool schema and see which failures the schema removes and which remain."
+  steps:
+    - "Write three short invoice texts: a complete one, one with no PO number, and one in a currency outside your enum."
+    - "Define a record_invoice tool with nullable invoice_date and purchase_order, and a currency enum that includes 'other'."
+    - "Call the Messages API with the tool and read the tool_use input for each invoice."
+    - "Change one invoice so the total doesn't equal its line items and run it again."
+    - "Write down which problems the schema prevented and which it couldn't."
+  starter_code:
+    language: python
+    caption: "Reading the structured result from a response."
+    runnable: false
+    source: |
+      for block in response.content:
+          if block.type == "tool_use" and block.name == "record_invoice":
+              print(block.input)
+  self_check:
+    - "The invoice with no PO returns purchase_order: null, not an invented number."
+    - "The unusual currency comes back as 'other' with currency_other filled in."
+    - "You can explain why the mismatched total still passed the schema."
+  expected_result: |
+    All three invoices produce parseable, schema-shaped records. The missing PO is null and the
+    unusual currency is "other". The mismatched total is still accepted, which shows that schemas
+    fix syntax but not meaning – the motivation for lesson 4.4.
+
+reteach:
+  analogy: |
+    A paper claim form with labelled boxes gets you answers in the right places – far better than
+    "write us a letter". But the form can't stop someone writing the wrong number in the right box.
+    The tool schema is the form; validation is the person who checks the numbers.
+  industry_example:
+    industry: banking
+    title: "Loan application fields"
+    text: |
+      A lender extracts applicant income, employer and loan purpose from free-text applications. With a
+      tool schema, every record parses. An employer field made nullable stopped the model inventing
+      company names for self-employed applicants. A purpose enum with "other" plus detail stopped odd
+      purposes being forced into "home improvement".
+  contrast:
+    tempting: "Ask for 'valid JSON only' in the prompt and parse the text reply."
+    correct: "Use a tool with a JSON schema (or structured outputs) so the output is schema-shaped, then validate values."
+    why: "Prompt wording reduces format errors; schema enforcement removes them."
+
+knowledge_check: ["Q-4.3-01", "Q-4.3-02", "Q-4.3-03"]

@@ -5,7 +5,7 @@
 
 app:
   name: "Claude Academy"
-  version: "0.2.0"
+  version: "0.3.0"
 
 # Domain weights used for readiness and mock-exam mix.
 # Defaults = official blueprint (Exam Guide v1.1, §4). You can override them in Settings.
@@ -57,6 +57,10 @@ streak:
 
 activity:
   idle_cutoff_seconds: 300        # gaps longer than this between interactions don't count as study time
+
+learning:
+  gating: true                    # teach before test: a lesson opens after the previous knowledge check is passed
+  check_pass_pct: 70              # knowledge-check score needed to complete a lesson
 
 readiness:
   half_life_days: 14              # recency decay for accuracy

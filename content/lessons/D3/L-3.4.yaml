@@ -1,0 +1,156 @@
+id: L-3.4
+domain: D3
+task_statements: ["3.4"]
+order: 28
+title: "Plan mode vs direct execution"
+level: beginner
+est_minutes: 20
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 3.4; Claude Code docs: common workflows (plan before editing), sub-agents (built-in Explore)"
+last_reviewed: 2026-12-09
+prerequisites: []
+
+objectives:
+  - "Recognise tasks that need plan mode: large-scale, multi-file, architectural or with several valid approaches."
+  - "Recognise tasks where direct execution is right: small, well-scoped, clear cause."
+  - "Use the Explore subagent to keep verbose discovery out of the main context."
+  - "Combine plan mode for investigation with direct execution for implementation."
+
+simple_explanation: |
+  Claude Code can work in two ways:
+
+  - **Plan mode** – Claude explores the code and proposes a plan, but **doesn't change files**
+    yet. You review the plan, adjust it, then approve.
+  - **Direct execution** – Claude goes straight to making the change.
+
+  **Use plan mode when the task is big or open:**
+  - large-scale changes (a library migration touching 45+ files),
+  - architectural decisions (splitting a service, choosing between integration approaches),
+  - several valid ways to do it, with different trade-offs,
+  - changes across many files with dependencies you don't fully know.
+
+  Planning first is cheap. Discovering a wrong approach after editing 30 files is expensive.
+
+  **Use direct execution when the task is small and clear:** a one-file bug fix with a clear stack
+  trace, or "add a date validation check to this function". A plan adds nothing here.
+
+  **The Explore subagent** helps with the discovery part. Exploring a big codebase means lots of
+  file reads, which fill the main conversation. Explore does the searching in its **own context**
+  and returns a **summary**, so your main session keeps room for the real work.
+
+  **Combine them:** plan the investigation (often using Explore), agree the approach, then switch to
+  direct execution to implement it.
+
+why_it_matters: |
+  Choosing the wrong mode wastes time either way. Jumping straight into a migration lets the code
+  "reveal" the design, which means rework when a dependency turns up late. Planning a one-line fix
+  is ceremony. Good architects match the mode to the task's scope and uncertainty, and keep the main
+  context clean during long discovery phases.
+
+how_claude_uses_it: |
+  In plan mode Claude reads files and proposes a plan before starting work, and edits wait for your
+  approval. Claude Code can delegate searching to the built-in Explore subagent, which works in its
+  own context window and reports back a summary instead of every file it read.
+
+key_concepts:
+  - term: "Plan mode"
+    definition: "Claude explores and proposes a plan without editing files; you approve before changes start."
+  - term: "Direct execution"
+    definition: "Claude makes the change straight away. Best for small, well-understood, well-scoped tasks."
+  - term: "Explore subagent"
+    definition: "A built-in subagent for codebase search that works in its own context and returns a summary."
+  - term: "Context exhaustion"
+    definition: "When verbose discovery output fills the context window and later work loses detail."
+
+business_scenario:
+  industry: enterprise_it
+  title: "Two tickets, two modes"
+  text: |
+    An IT operations team had two tickets on the same morning. Ticket one: the asset-inventory API
+    returns 500 for an empty serial number, with a clear stack trace pointing to one function. The
+    developer used direct execution: "add a check for an empty serial in validate_asset() and
+    return 400". Done in minutes. Ticket two: move all services from an old HTTP client library to
+    a new one, about 60 files, with different retry behaviour. The developer used plan mode. Claude
+    used Explore to find every call site and summarise the retry patterns. The plan grouped the files
+    into three batches and flagged two services that relied on the old retry defaults. After review,
+    the developer approved and executed the plan batch by batch.
+
+diagram:
+  kind: graphviz
+  caption: "Match the mode to scope and uncertainty; big tasks plan first, then execute."
+  source: |
+    digraph G {
+      rankdir=TB;
+      task  [label="New task"];
+      q     [label="Many files, architecture,\nor several valid approaches?"];
+      plan  [label="Plan mode\n(explore + propose, no edits)"];
+      expl  [label="Explore subagent\n(returns summary)"];
+      ok    [label="Review and approve plan"];
+      exec  [label="Direct execution"];
+      task -> q;
+      q -> plan [label="yes"];
+      q -> exec [label="no: small, clear scope"];
+      plan -> expl [label="verbose discovery"];
+      expl -> plan;
+      plan -> ok -> exec;
+    }
+
+implementation: |
+  1. **Size the task.** How many files? Is the cause known? Is there more than one reasonable design?
+  2. **Small and clear → direct execution.** Give the exact location and expected behaviour.
+  3. **Big, architectural or uncertain → plan mode.** Ask Claude to map the affected code and propose
+     an approach with trade-offs.
+  4. **Delegate heavy discovery** to the Explore subagent ("use a subagent to find every call site
+     of the old client and summarise usage") so the main context stays lean.
+  5. **Review the plan.** Push back on risky steps, ask for batches, agree on tests.
+  6. **Execute the agreed plan directly**, one batch at a time, running tests between batches.
+
+common_mistakes:
+  - mistake: "Starting a large migration with direct execution and letting the implementation reveal the design."
+    fix: "Use plan mode first. Dependencies found late cause expensive rework."
+  - mistake: "Using plan mode for a one-line fix with a clear stack trace."
+    fix: "Direct execution is right for small, well-scoped changes. Planning adds no value."
+  - mistake: "Running a long discovery phase in the main conversation until context runs low."
+    fix: "Delegate discovery to the Explore subagent so only a summary comes back."
+
+exam_tips:
+  - "Key phrases for plan mode: 'architectural', 'dozens of files', '45+ files', 'multiple valid approaches', 'service boundaries', 'different infrastructure requirements'."
+  - "Key phrases for direct execution: 'single file', 'clear stack trace', 'add one validation check'."
+  - "Distractor: 'start directly and switch to plan mode if it gets complex'. If the complexity is already stated, plan first."
+  - "'Context fills up during discovery' → Explore subagent (or another subagent), not a bigger prompt."
+
+current_docs_note: |
+  Current docs: you enter plan mode by pressing Shift+Tab until the status bar shows plan mode, or
+  start with `claude --permission-mode plan`. The built-in Explore subagent can search and run Bash
+  but can't use the Edit or Write tools, and it starts without your CLAUDE.md (the main conversation
+  still has it). The exam guide's "Task tool" for spawning subagents is now called the Agent tool
+  in Claude Code; `Task` still works as an alias.
+
+interview_questions:
+  - q: "How do you decide between plan mode and direct execution?"
+    a: "By scope and uncertainty. If the change spans many files, involves an architectural decision, or has several valid approaches, I plan first so we agree on the design before edits. If it's a small, well-understood change, such as a one-file fix with a clear stack trace, I execute directly."
+  - q: "What problem does the Explore subagent solve?"
+    a: "Discovery in a big codebase produces a lot of file reads. If that happens in the main conversation, it uses up context and later answers lose detail. Explore does the searching in its own context and returns a summary, so the main session keeps room for planning and implementation."
+
+reteach:
+  analogy: |
+    Repainting one wall? You just pick up a brush. Knocking down a wall between two rooms? You get
+    a survey first: is it load-bearing, where are the pipes? Plan mode is the survey. The Explore
+    subagent is the surveyor who walks the whole house and hands you a one-page report instead of
+    every measurement.
+  industry_example:
+    industry: banking
+    title: "Choosing a payment-scheme integration"
+    text: |
+      A bank needed to connect to a new instant-payments scheme. There were two valid designs: an
+      adapter inside the existing payments service, or a new service with its own queue. Each had
+      different infrastructure needs. The architect used plan mode: Explore mapped the current
+      payment flow, and Claude proposed both designs with trade-offs. After the team chose the
+      adapter, implementation ran in direct execution. A later typo fix in a log message went
+      straight to direct execution.
+  contrast:
+    tempting: "Begin with direct execution and switch to plan mode only if surprises appear."
+    correct: "Use plan mode from the start when the task is already known to be large or architectural."
+    why: "The complexity is in the requirements, not a surprise; planning first avoids rework on many files."
+
+knowledge_check: ["Q-3.4-01", "Q-3.4-02", "Q-3.4-03"]

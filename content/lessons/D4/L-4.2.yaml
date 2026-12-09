@@ -1,0 +1,157 @@
+id: L-4.2
+domain: D4
+task_statements: ["4.2"]
+order: 2
+title: "Few-shot prompting: show, don't just tell"
+level: beginner
+est_minutes: 20
+source_type: official-objective
+reference: "Exam guide v1.1, task statement 4.2; Anthropic prompt engineering docs (use examples / multishot prompting)"
+last_reviewed: 2026-12-09
+prerequisites: ["L-4.1"]
+
+objectives:
+  - "Explain why examples fix inconsistent output better than longer instructions."
+  - "Choose 2–4 examples that cover the ambiguous cases, not just the easy ones."
+  - "Write examples that show why one answer beats a plausible alternative."
+  - "Use examples to reduce made-up values in extraction across varied documents."
+
+simple_explanation: |
+  **Few-shot prompting** means putting a few worked examples in the prompt: an input and the exact
+  output you want for it. Claude learns the pattern from the examples – the format, the level of
+  detail, and how to handle tricky cases.
+
+  Instructions describe what you want in words, and words can be read in more than one way.
+  Examples remove that doubt. If you want dates as `2026-03-01`, amounts as numbers without
+  currency symbols, and `null` when a value is missing, one good example shows all three at once.
+
+  Good examples are **targeted**:
+
+  - Pick the **ambiguous** cases, where the model has been getting it wrong. Easy cases teach little.
+  - Show **why** the chosen answer wins over a tempting one, e.g. a short reasoning line:
+    "classified as *billing*, not *technical*, because the customer asks about a charge".
+  - Keep them **varied** – different layouts and wording – so Claude learns the rule, not the surface.
+  - Use **2–4**. More examples cost tokens and can make the model copy them too literally.
+
+  Wrap examples in clear tags (for example `<example>` … `</example>`) so Claude can tell them apart
+  from the real input.
+
+why_it_matters: |
+  Inconsistent format breaks downstream code: one run returns "$1,200.00", the next "1200". The
+  exam treats few-shot examples as the most effective fix for format inconsistency and for
+  ambiguous judgment calls. It's also a key way to stop the model inventing values when a document
+  doesn't contain them: an example that shows `null` for a missing field teaches that empty is allowed.
+
+how_claude_uses_it: |
+  Claude is good at in-context learning: it infers the task from the examples in the prompt, then
+  applies the same pattern to the new input. It pays close attention to examples – they work almost
+  like a specification. That's why examples must be correct and consistent: a mistake in an example
+  gets copied too.
+
+key_concepts:
+  - term: "Few-shot (multishot) prompting"
+    definition: "Including a small number of input→output examples in the prompt to show the expected behaviour."
+  - term: "Targeted example"
+    definition: "An example chosen to cover a case the model gets wrong or finds ambiguous."
+  - term: "Contrastive reasoning"
+    definition: "A short explanation in the example of why the correct label beats a plausible alternative."
+  - term: "Extraction hallucination"
+    definition: "The model filling a field with a plausible but invented value when the source doesn't contain it."
+
+business_scenario:
+  industry: insurance
+  title: "Routing first notice of loss emails"
+  text: |
+    An insurer uses Claude to read first-notice-of-loss emails and fill in claim type, incident
+    date and estimated damage. The instructions were clear, yet results varied. "Water came through
+    the ceiling from upstairs" was labelled *flood* on some runs and *escape of water* on others, and
+    missing dates were guessed. The team added three examples: an escape-of-water case with a one-line
+    reason why it isn't flood, a storm case, and an email with no date where the output shows
+    `incident_date: null`. Label agreement with adjusters rose sharply and invented dates stopped.
+
+diagram:
+  kind: graphviz
+  caption: "Instructions set the goal; targeted examples teach the edge cases and the format."
+  source: |
+    digraph G {
+      rankdir=LR;
+      instr [label="Instructions\n(the goal)"];
+      ex1 [label="Example: ambiguous case\n+ why label X, not Y"];
+      ex2 [label="Example: missing value\n→ null"];
+      ex3 [label="Example: unusual layout"];
+      model [label="Claude infers\nthe pattern"];
+      out [label="Consistent format\nand judgment"];
+      instr -> model; ex1 -> model; ex2 -> model; ex3 -> model; model -> out;
+    }
+
+implementation: |
+  1. Collect 20–50 real inputs and look at where outputs disagree or are wrong.
+  2. Group the failures. Each group is a candidate for one example.
+  3. Write 2–4 examples covering the biggest groups. Include a short reason in each where the label is a judgment call.
+  4. Include at least one example with a missing value that shows `null` (or "unclear").
+  5. Vary layout and wording across examples. Wrap each in `<example>` tags.
+  6. Re-run on the same inputs, compare, and replace examples that don't help.
+
+code:
+  language: python
+  caption: "Few-shot examples for claim classification (illustrative)."
+  runnable: false
+  source: |
+    SYSTEM = """Classify first-notice-of-loss emails. Return JSON: {"claim_type", "incident_date", "reason"}.
+    claim_type is one of: escape_of_water, flood, storm, fire, theft, other.
+    Use null for incident_date if the email doesn't state it. Never guess a date.
+
+    <example>
+    Email: "Pipe burst in the flat above, water through our kitchen ceiling on 3 March."
+    Output: {"claim_type": "escape_of_water", "incident_date": "2026-03-03",
+             "reason": "Water from a pipe inside a building is escape of water, not flood (flood = water from outside)."}
+    </example>
+    <example>
+    Email: "The river overflowed and the ground floor is under water."
+    Output: {"claim_type": "flood", "incident_date": null,
+             "reason": "Water entered from outside; no date given, so null."}
+    </example>
+    <example>
+    Email: "Fence blown down in last night's gale. Photo attached."
+    Output: {"claim_type": "storm", "incident_date": null,
+             "reason": "Wind damage is storm. 'Last night' has no calendar date in the email."}
+    </example>"""
+
+common_mistakes:
+  - mistake: "Using only easy, typical examples."
+    fix: "Spend your 2–4 examples on the ambiguous cases the model actually gets wrong."
+  - mistake: "Adding ever-longer instructions to fix format drift."
+    fix: "Show one example with the exact output format; it removes ambiguity faster than more prose."
+  - mistake: "Giving examples that all look alike."
+    fix: "Vary layouts and wording so the model learns the rule rather than copying surface features."
+
+exam_tips:
+  - "'Output format is inconsistent' or 'edge cases are handled inconsistently' → the best answer is usually targeted few-shot examples."
+  - "Prefer the option that shows ambiguous cases with reasoning over one that just adds more examples of easy cases."
+
+interview_questions:
+  - q: "When would you choose few-shot examples over more detailed instructions?"
+    a: "When the problem is inconsistency in format or in judgment on ambiguous cases. Examples remove the room for interpretation that words leave. I'd use 2–4 targeted examples that cover the failing cases and briefly say why the chosen output beats a tempting alternative."
+  - q: "How do examples help reduce hallucinated values in extraction?"
+    a: "They show that missing data is allowed. An example where a field the document doesn't contain comes back as null teaches the model not to invent a plausible value. Varied example documents also help it generalise across layouts."
+
+reteach:
+  analogy: |
+    Training a new bank teller with only a rulebook leads to different interpretations. Sit them
+    next to an experienced teller for three tricky transactions – a foreign cheque, a stopped
+    payment, a name mismatch – and they understand the rules. Few-shot examples are those three
+    shadowed transactions.
+  industry_example:
+    industry: banking
+    title: "Labelling customer complaints"
+    text: |
+      A bank labels complaints by product. "My card was declined abroad and the app froze" kept
+      switching between *cards* and *digital banking*. One example that labels it *cards*, with the
+      reason "the customer's loss is the declined payment; the app issue is secondary", fixed it. A
+      second example showed how to label a complaint that names no product as *unclear*.
+  contrast:
+    tempting: "Rewrite the instructions in more detail until the format stops drifting."
+    correct: "Add 2–4 targeted examples that show the exact format and the reasoning for ambiguous cases."
+    why: "Examples remove interpretation; extra prose adds more words to interpret."
+
+knowledge_check: ["Q-4.2-01", "Q-4.2-02", "Q-4.2-03"]

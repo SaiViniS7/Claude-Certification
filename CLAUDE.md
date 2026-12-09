@@ -15,8 +15,9 @@ See `docs/syllabus_map.md` for the official syllabus mapping.
 |---|---|
 | 1 Syllabus mapping (`content/syllabus.yaml`, `docs/syllabus_map.md`) | done |
 | 2 Foundation: config, DB, theme, Dashboard, Settings, tests | done |
-| 3 Content schemas, validator, lessons, Learning Path | next |
-| 4–10 Quiz engine, gamification, Revision Centre, games, mock exam, AI Tutor, final QA | planned |
+| 3 Content schemas, validator, 30 lessons + 2 SUPP, 94 questions, Learning Path | done |
+| 4 Quiz engine (all 9 types, adaptive, bookmarks); grow the bank to 12+ per domain | next |
+| 5–10 Gamification, Revision Centre, games, mock exam, AI Tutor, final QA | planned |
 
 **Rule: no placeholders.** A page is added to `st.navigation` in `app.py` only when it works end to end.
 Settings never shows options for features that don't exist yet.
@@ -46,10 +47,15 @@ core/             pure logic + data access, no Streamlit imports
   db.py           SQLite connect/get_conn, migrations, export (JSON / CSV zip), reset
   migrations/     NNN_name.sql, additive only, applied in order, tracked in schema_version
   syllabus.py     typed, cached view of content/syllabus.yaml (domains, 30 task statements, scenarios)
-  content.py      question bank metadata (content/questions/*.yaml), extended in milestone 3
+  schemas.py      pydantic Lesson / Question schemas (single-item rules)
+  content.py      load_bank(): loads + schema-checks content/, cached until a file changes
+  validation.py   whole-bank rules, coverage and traceability reports
+  scoring.py      answer scoring (multi_select partial credit)
+  learning.py     teach-before-test gating, next lesson
   xp.py streaks.py readiness.py mastery.py   pure functions, fully unit-tested
-  progress.py     DB-backed profile, XP, daily activity, streak + freeze
-ui/               theme.css (role tokens), components.py (header, tiles, chips, data_table), charts.py
+  progress.py     DB-backed profile, XP, activity, streaks, lesson progress, attempts, incorrect notebook
+ui/               theme.css (role tokens), components.py (header, tiles, chips, data_table),
+                  charts.py (rings, heatmap, themed graphviz), question.py (widgets + per-option feedback)
 tutor/            Anthropic client: key detection, model id, connection test (tutor chat in milestone 9)
 content/          learning content as YAML, separate from code
 config/           settings.yaml defaults
@@ -86,11 +92,15 @@ docs/             syllabus map; docs/official/ holds the exam guide PDF (git-ign
 - Streak: a day counts when the goal is met or a freeze covers it. A freeze covers one missed day only.
   One freeze is earned every 7 goal days, max 2 held.
 
-## Adding content (milestone 3 adds schemas and `scripts/validate_content.py`)
-- Questions: `content/questions/<D1..D5|SUPP>.yaml` under `questions:`. Each needs `id, domain, difficulty,
-  task_statements, topic, source_type, reference, last_reviewed`, and the notice
-  "Original practice question – not an official Anthropic exam question."
-- Never copy the official guide's sample questions into the bank.
+## Adding content
+Read `docs/content_guide.md` (fields, lengths, accuracy rules) and copy the shape of `content/lessons/D4/L-4.1.yaml`.
+- Lessons: `content/lessons/<D1..D5|SUPP>/<id>.yaml`. Questions: `content/questions/<D1..D5|SUPP>.yaml`.
+- Every official lesson's knowledge check has beginner + intermediate + certification questions on its task statement.
+- Diagrams are graphviz DOT only (rendered offline by `st.graphviz_chart`, themed by `ui.charts.themed_dot`).
+- Where current docs differ from the guide, add `current_docs_note` (list in `docs/syllabus_map.md` §4).
+- Then run `.\.venv\Scripts\python scripts\validate_content.py --strict --write-docs` (regenerates
+  `docs/coverage_report.md` and `docs/traceability.md`) and `pytest` (which also runs strict validation).
+- Never copy the guide's sample questions. The UI adds the "Original practice question" notice; keep it out of stems.
 
 ## Git
 Commit at the end of every milestone. Commit messages end with
